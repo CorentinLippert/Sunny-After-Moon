@@ -15,7 +15,7 @@ create table public.sam_game_scores (
   id bigint generated always as identity primary key,
   level text not null check (level in ('balkan-booby', 'adulthood')),
   name text not null check (char_length(name) between 1 and 16),
-  score integer not null check (score between 0 and 1000000),
+  score integer not null check (score between 0 and 3000000),
   coins integer not null default 0 check (coins between 0 and 10000),
   deaths integer not null default 0 check (deaths between 0 and 1000),
   musician text check (char_length(musician) <= 16),
@@ -53,15 +53,16 @@ begin
   update public.sam_game_runs set used = true where id = p_run;
   v_secs := extract(epoch from now() - r.started_at);
   -- Balkan Booby: 169 s to the finish line, about 160 points a second at most.
-  -- Adulthood: 272 s of song after the set-up, about 550 points a second for a perfect bot.
-  if r.level = 'adulthood' then v_min_secs := 265; v_max := 5000 + 1000 * v_secs;
+  -- Adulthood: 272 s of song after the set-up. Since the combo multiplier + MAGIC AND WONDER mode (2026-12-03)
+  -- a perfect bot scores about 0.9-1.1 million, roughly 4000 points a second.
+  if r.level = 'adulthood' then v_min_secs := 265; v_max := 50000 + 6000 * v_secs;
   else v_min_secs := 160; v_max := 1000 + 160 * v_secs; end if;
   if v_secs < v_min_secs or v_secs > 3 * 3600 then raise exception 'invalid run time'; end if;
   v_name := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
   if char_length(v_name) < 1 or char_length(v_name) > 16 or v_name !~ '^[[:alnum:] _.!?''-]+$' then
     raise exception 'invalid name';
   end if;
-  if p_score is null or p_score < 0 or p_score > least(1000000, v_max) then raise exception 'invalid score'; end if;
+  if p_score is null or p_score < 0 or p_score > least(3000000, v_max) then raise exception 'invalid score'; end if;
   if p_coins is null or p_coins < 0 or p_coins > 567 then raise exception 'invalid coins'; end if;
   if p_deaths is null or p_deaths < 0 or p_deaths > 1000 then raise exception 'invalid deaths'; end if;
   insert into public.sam_game_scores (level, name, score, coins, deaths, musician)

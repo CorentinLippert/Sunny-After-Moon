@@ -174,6 +174,8 @@ const fr: Dict = {
 
 // Level menu + level 2 (Adulthood, the stage puzzle)
 const stEn = {
+  'st.perfectRun': 'PERFECT IN A ROW', 'st.fullBand': 'WHOLE BAND!', 'st.caught': 'CAUGHT!', 'st.magicGo': 'MAGIC! (X)',
+  'st.maxCombo': 'Best combo', 'st.catches': 'Crazy things caught', 'st.bonus': 'Bonus', 'st.remix': 'Daily remix',
   'st.loopMsg': 'The piano loops until the whole band stands: set up the rest!',
   'poster.tag': '8 musicians. 1 stage. Zero soundcheck.',
   'poster.billing': 'Two levels: BALKAN BOOBY and ADULTHOOD · Now playing on sunnyaftermoon.com',
@@ -186,7 +188,7 @@ const stEn = {
   'st.rule1': 'Tap a musician, then his instrument on the pile, then his spot.',
   'st.rule2': 'Everyone carries only his own instrument. Only the top of the pile comes off.',
   'st.rule3': 'Tijl and his keys come first. The piano loops until everyone stands, then the song plays on.',
-  'st.rule4': 'Then: tap the musician in the circle on the beat. Spotlight, party!',
+  'st.rule4': 'Then tap the musician in the circle on the beat: combos multiply, full MAGIC meter = X. Catch the crazy things!',
   'st.start': 'Tap or press Space to start the soundcheck',
   'st.help1': 'Tap a musician (or keys 1-8), then the pile (P) or the side table (Z)',
   'st.help2': 'Carrying something? Tap the stage (Enter) and he sets it up',
@@ -236,6 +238,8 @@ const stEn = {
 };
 type StDict = typeof stEn;
 const stNl: StDict = {
+  'st.perfectRun': 'PERFECT OP RIJ', 'st.fullBand': 'HELE BAND!', 'st.caught': 'GEVANGEN!', 'st.magicGo': 'MAGIC! (X)',
+  'st.maxCombo': 'Beste combo', 'st.catches': 'Gekke dingen gevangen', 'st.bonus': 'Bonus', 'st.remix': 'Dagremix',
   'st.loopMsg': 'De pianoloop speelt tot de hele band staat: zet de rest klaar!',
   'poster.tag': '8 muzikanten. 1 podium. Geen soundcheck.',
   'poster.billing': 'Twee levels: BALKAN BOOBY en ADULTHOOD · Nu te spelen op sunnyaftermoon.com',
@@ -248,7 +252,7 @@ const stNl: StDict = {
   'st.rule1': 'Tik een muzikant, dan zijn instrument op de stapel, dan zijn plek.',
   'st.rule2': 'Iedereen draagt alleen zijn eigen instrument. Alleen het bovenste kan eraf.',
   'st.rule3': 'Tijl en zijn keys eerst. De piano loopt tot iedereen staat, dan gaat het liedje verder.',
-  'st.rule4': 'Daarna: tik op de maat de muzikant in de cirkel. Spotlight, feest!',
+  'st.rule4': 'Dan: tik op de maat de muzikant in de cirkel. Combo = multiplier, MAGIC vol = X. Vang de gekke dingen!',
   'st.start': 'Tik of druk op spatie om de soundcheck te starten',
   'st.help1': 'Tik een muzikant (of toets 1-8), dan de stapel (P) of de zijtafel (Z)',
   'st.help2': 'Draagt hij iets? Tik het podium (Enter) en hij zet het op',
@@ -297,6 +301,8 @@ const stNl: StDict = {
   'anim.stagedive': 'STAGEDIVE!', 'anim.moshpit': 'MOSHPIT!', 'anim.skydive': 'SKYDIVE!',
 };
 const stFr: StDict = {
+  'st.perfectRun': 'PARFAITS D’AFFILÉE', 'st.fullBand': 'TOUT LE GROUPE !', 'st.caught': 'ATTRAPÉ !', 'st.magicGo': 'MAGIC ! (X)',
+  'st.maxCombo': 'Meilleur combo', 'st.catches': 'Trucs fous attrapés', 'st.bonus': 'Bonus', 'st.remix': 'Remix du jour',
   'st.loopMsg': 'Le piano tourne en boucle tant que le groupe n’est pas installé : installe le reste !',
   'poster.tag': '8 musiciens. 1 scène. Zéro balance.',
   'poster.billing': 'Deux niveaux : BALKAN BOOBY et ADULTHOOD · À jouer sur sunnyaftermoon.com',
@@ -309,7 +315,7 @@ const stFr: StDict = {
   'st.rule1': 'Touche un musicien, puis son instrument sur la pile, puis sa place.',
   'st.rule2': 'Chacun ne porte que son propre instrument. Seul le dessus de la pile se prend.',
   'st.rule3': 'Tijl et son clavier d’abord. Le piano tourne en boucle jusqu’à ce que tout le monde soit installé.',
-  'st.rule4': 'Ensuite : touche le musicien dans le cercle, sur le temps. Projecteur, fête !',
+  'st.rule4': 'Ensuite : touche le musicien dans le cercle, sur le temps. Combo = multiplicateur, MAGIC plein = X. Attrape les trucs fous !',
   'st.start': 'Touche ou appuie sur Espace pour lancer la balance',
   'st.help1': 'Touche un musicien (ou 1-8), puis la pile (P) ou la table (Z)',
   'st.help2': "Il porte quelque chose ? Touche la scène (Entrée) et il l'installe",

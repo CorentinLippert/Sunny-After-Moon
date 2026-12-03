@@ -13,7 +13,7 @@ const INK = '#3a140c', PAPER = '#fdf3e1';
 const SOUNDCHECK = 20;
 
 interface Mus { id: string; instr: string; stems: string[]; entry: number }
-interface Cue { t: number; who: string; big: boolean; anim: string }
+interface Cue { t: number; who: string; big: boolean; anim: string; gold?: boolean }
 interface Dis { t: number; kind: 'cable' | 'fan'; who: string }
 export interface StageLevel {
   title: string;
@@ -56,6 +56,58 @@ const PILE_X = 62, STASH_X = [132, 180], CASE_TOP = 318;
 function clamp(x: number, a = 0, b = 1) { return Math.min(b, Math.max(a, x)); }
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 function rng(seed: number) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+// the daily remix: everybody gets the same random tricks on the same day, tomorrow it is different (Monia 2026-12-03)
+export function daySeed(d = new Date()) { return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); }
+const SMALL_ANIMS = ['jump', 'spin', 'headbang', 'slide', 'levitate', 'wiggle'];
+const BIG_ANIMS = ['stagedive', 'moshpit', 'skydive'];
+// Random tricks on the beat grid: when and who is drawn per run (from the day's seed). The hand-made cue sheet in
+// the level file still tells where the song is loud, so bursts come in the loud parts.
+function makeCues(L: StageLevel, seed: number): Cue[] {
+  const r = rng(seed * 7919 + 17), sheet = L.cues, beats = L.song.beats;
+  const start = (L.loop ? L.loop[1] : 12) + 0.3, end = L.song.duration - 8;
+  const bars: number[] = [];
+  for (let i = 0; i + 3 < beats.length; i += 4) if (beats[i] >= start && beats[i] < end) bars.push(i);
+  // big tricks: 4 or 5 at random moments (any beat after the first 30 s, at least 25 s apart), random musicians
+  const nBig = 4 + (r() < 0.5 ? 1 : 0), big: Cue[] = [];
+  let lastBig = '';
+  for (let tries = 0; big.length < nBig && tries < 500; tries++) {
+    const bi = bars[Math.floor(r() * bars.length)] + Math.floor(r() * 4), bt = beats[bi];
+    if (bt < 30 || bt > end - 6 || big.some((b) => Math.abs(b.t - bt) < 25)) continue;
+    let who = ROSTER[Math.floor(r() * 8)]; if (who === lastBig) who = ROSTER[(ROSTER.indexOf(who) + 3) % 8];
+    lastBig = who;
+    big.push({ t: bt, who, big: true, anim: BIG_ANIMS[Math.floor(r() * BIG_ANIMS.length)] });
+  }
+  const out: Cue[] = [...big];
+  const recent: string[] = [];
+  const pickWho = (t: number) => {
+    // often the musician the cue sheet had around this moment (he is the one you hear), else anybody
+    const near = sheet.filter((c) => !c.big && Math.abs(c.t - t) < 2.5).map((c) => c.who).filter((w) => !recent.includes(w));
+    let who = near.length && r() < 0.45 ? near[Math.floor(r() * near.length)] : ROSTER[Math.floor(r() * 8)];
+    for (let k = 0; recent.includes(who) && k < 8; k++) who = ROSTER[(ROSTER.indexOf(who) + 1 + Math.floor(r() * 7)) % 8];
+    recent.push(who); if (recent.length > 2) recent.shift();
+    return who;
+  };
+  bars.forEach((bi) => {
+    const t0 = beats[bi], bar = beats[bi + 4] ? beats[bi + 4] - t0 : 1.86;
+    if (big.some((b) => Math.abs(b.t - t0) < bar * 1.6)) return;
+    const loud = sheet.filter((c) => c.t >= t0 - bar && c.t < t0 + 2 * bar).length >= 4;
+    const prog = (t0 - start) / (end - start);
+    let n: number;
+    if (loud) n = r() < 0.4 ? 1 : [2, 3, 3, 4][Math.floor(r() * 4)];
+    else { const x = r(); n = x < 0.12 + 0.1 * (1 - prog) ? 0 : x < 0.78 ? 1 : 2; }
+    if (!n) return;
+    const off = Math.floor(r() * (5 - n));
+    for (let k = 0; k < n; k++) {
+      const t = beats[bi + off + k];
+      out.push({ t, who: pickWho(t), big: false, anim: SMALL_ANIMS[Math.floor(r() * SMALL_ANIMS.length)], gold: t > 30 && r() < 0.05 });
+    }
+  });
+  return out.sort((a, b) => a.t - b.t);
+}
+// combo multiplier: x2 after 10 hits in a row, x4 after 25, x8 after 50; a miss drops one step (Monia 2026-12-03)
+const TIERS: [number, number][] = [[50, 8], [25, 4], [10, 2], [0, 1]];
+const tierOf = (combo: number) => TIERS.find(([n]) => combo >= n)![1];
+const MAGIC_SECS = 10;
 const fmt = (t: number) => { const s = Math.max(0, Math.round(t)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 // ---------------- audio: six stems in sync ----------------
@@ -156,7 +208,7 @@ interface Fan { x: number; y: number; need: number; skin: string; shirt: string;
 interface Float { x: number; y: number; text: string; t: number; color: string; size: number }
 interface Drink { from: [number, number]; to: string; t: number; tea: boolean }
 
-export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string, opts: { autoplay: boolean; virtual: boolean; rate: number; board?: RunBoard }) {
+export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string, opts: { autoplay: boolean; virtual: boolean; rate: number; board?: RunBoard; seed?: number }) {
   const g = canvas.getContext('2d')!;
   let level: StageLevel | null = null;
   let stems: Stems | null = null;
@@ -201,6 +253,13 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
   let score = 0, hype = 0.3, best = 0;
   let perfectPlace = 0, orderOk = 0, hits = 0, misses = 0, drinksGiven = 0, fixes = 0;
   let cueIdx = 0, cueDone = new Set<number>();
+  let cues: Cue[] = [];
+  let seed = 0;
+  let combo = 0, maxCombo = 0, perfRun = 0, catches = 0, bonusPts = 0, fullBand = 0;
+  let bandRound = new Set<string>();
+  let magic = 0, magicT = 0, magicUses = 0; // MAGIC AND WONDER meter 0..1, seconds left of the active mode
+  const mult = () => tierOf(combo) * (magicT > 0 ? 2 : 1);
+  const bandReady = () => !!stems && !stems.looping && mus.length > 0 && mus.every((m) => m.placed);
   let disIdx = 0;
   let cable: M | null = null;
   let fan: { x: number; y: number; vx: number; vy: number; t: number; out: number; look: Fan } | null = null;
@@ -223,7 +282,9 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
 
   function reset() {
     const L = level!;
-    const r = rng(opts.autoplay ? 1234 : Date.now());
+    seed = opts.seed ?? daySeed();
+    cues = makeCues(L, seed);
+    const r = rng(seed);
     // Tijl comes in first with the keys; the others in a random order
     const order = [L.musicians.find((m) => m.instr === 'keys')!, ...L.musicians.filter((m) => m.instr !== 'keys').sort(() => r() - 0.5)];
     mus = L.musicians.map((m) => {
@@ -240,9 +301,10 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
     pile = [...L.musicians.map((m) => m.instr).filter((i) => i !== 'keys').sort(() => r() - 0.5), 'keys'];
     stash = [null, null];
     sel = null; score = 0; hype = 0.3; perfectPlace = 0; orderOk = 0; hits = 0; misses = 0; drinksGiven = 0; fixes = 0;
+    combo = 0; maxCombo = 0; perfRun = 0; catches = 0; bonusPts = 0; fullBand = 0; bandRound = new Set(); magic = 0; magicT = 0; magicUses = 0;
     cueIdx = 0; cueDone = new Set(); disIdx = 0; cable = null; fan = null; mosh = 0; drinks = []; drinkCool = 12; floats = []; spot = null;
     preT = -SOUNDCHECK; lastT = preT; setupT = 0; fall = 0;
-    fx.schedule(L.song.duration, L.loop ? L.loop[1] : 12, opts.autoplay ? 5 : Date.now() & 0xffff); hintT = 0; paused = false;
+    fx.schedule(L.song.duration, L.loop ? L.loop[1] : 12, seed); hintT = 0; paused = false;
     for (const k of Object.keys(L.song.stems)) stems!.setGain(k, 0);
   }
 
@@ -345,16 +407,24 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
   const win = (c: Cue) => (c.big ? 0.6 : 0.4);
   function tryCue(m: M, t: number) {
     const L = level!;
-    for (let i = 0; i < L.cues.length; i++) {
-      const c = L.cues[i];
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i];
       if (cueDone.has(i) || c.who !== m.id) continue;
       const d = t - c.t;
       if (d < -win(c) || d > win(c)) continue;
       cueDone.add(i);
       const perfect = Math.abs(d) <= (c.big ? 0.25 : 0.16);
       hits++;
-      const mult = c.big ? 3 : 1;
-      score += (perfect ? 300 : 150) * mult;
+      const before = tierOf(combo);
+      combo++; maxCombo = Math.max(maxCombo, combo);
+      const pts = (perfect ? 300 : 150) * (c.big ? 3 : 1) * (c.gold ? 5 : 1) * mult();
+      score += pts;
+      if (tierOf(combo) > before) { float(`COMBO ×${tierOf(combo)}!`, 480, 150, PAL.lime, 30); fx.confetti(480, 160, 40); }
+      magic = Math.min(1, magic + (c.big ? 0.3 : c.gold ? 0.2 : perfect ? 1 / 28 : 1 / 60));
+      if (perfect) { perfRun++; if (perfRun % 20 === 0) bonus(3000, `20 ${T('st.perfectRun')}`, m.x, m.y - 180); } else perfRun = 0;
+      bandRound.add(m.id);
+      if (bandRound.size === 8) { bandRound.clear(); fullBand++; bonus(2500, T('st.fullBand'), 480, 200); }
+      if (c.gold) { fx.confetti(m.x, m.y - 120, 60); float(`GOLD +${pts}`, m.x, m.y - 165, '#ffd700', 24); }
       hype = Math.min(1, hype + (c.big ? 0.25 : perfect ? 0.1 : 0.06));
       m.anim = { kind: c.anim, t0: t, dur: c.big ? 6 : 1.6 };
       spot = m;
@@ -362,9 +432,37 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       if (c.big) { fx.confetti(m.x, m.y - 120, 90); fx.strobe(); } else if (perfect) fx.confetti(m.x, m.y - 110, 16);
       const [x, y] = [m.x, m.y];
       float(c.big ? T('anim.' + c.anim) : perfect ? T('st.perfect') : T('st.good'), x, y - 140, c.big ? PAL.yellow : perfect ? PAL.yellow : PAL.lime, c.big ? 30 : 20);
+      if (!c.gold) float(`+${pts}`, x, y - 118, PAPER, 14);
       return true;
     }
     return false;
+  }
+
+  function bonus(pts: number, label: string, x: number, y: number) {
+    score += pts; bonusPts += pts;
+    float(`${label} +${pts}`, x, y, '#ffd700', 24); fx.confetti(x, y, 50);
+  }
+  function missCombo() {
+    // drop one step of the multiplier instead of losing everything
+    combo = combo >= 50 ? 25 : combo >= 25 ? 10 : 0;
+    perfRun = 0; bandRound.clear();
+  }
+  function startMagic() {
+    if (magic < 1 || magicT > 0 || !bandReady()) return false;
+    magic = 0; magicT = MAGIC_SECS; magicUses++; hype = 1;
+    fx.strobe(); fx.confetti(250, 300, 80); fx.confetti(710, 300, 80); fx.confetti(480, 200, 80);
+    return true;
+  }
+  // happenings can be caught: click the UFO, the dino, the cows... for points (Monia 2026-12-03)
+  function catchFx(t: number, x: number, y: number) {
+    const h = fx.hit(t, x, y);
+    if (!h) return false;
+    catches++;
+    const pts = 500 * mult();
+    score += pts;
+    float(`${T('st.caught')} +${pts}`, h.x, h.y - 30, '#b2f06a', 22);
+    hype = Math.min(1, hype + 0.05);
+    return true;
   }
 
   function fixCable(t: number) {
@@ -395,8 +493,12 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
   }
   const onStageFloor = (x: number, y: number) => y > BL[1] - 20 && y < FL[1] + 10 && x > lerp(BL[0], FL[0], (y - BL[1]) / (FL[1] - BL[1])) - 10 && x < lerp(BR[0], FR[0], (y - BL[1]) / (FL[1] - BL[1])) + 10;
 
+  const MAGIC_BTN = { x: W - 174, y: 50, w: 160, h: 30 };
   function click(x: number, y: number, t: number) {
+    if (x > MAGIC_BTN.x && x < MAGIC_BTN.x + MAGIC_BTN.w && y > MAGIC_BTN.y && y < MAGIC_BTN.y + MAGIC_BTN.h) { startMagic(); return; }
     if (fan && !fan.out && Math.hypot(x - fan.x, y - (fan.y - 40)) < 50) { kickFan(); return; }
+    { const m0 = musAt(x, y); if (m0 && m0.placed && tryCue(m0, t)) return; }
+    if (t > 0 && catchFx(t, x, y)) return;
     if (cable) {
       const [cx, cy] = instrXY(cable);
       if (Math.hypot(x - cx, y - (cy - 30)) < 50) { fixCable(t); return; }
@@ -416,6 +518,7 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
   }
 
   function key(code: string, t: number) {
+    if (code === 'KeyX' || code === 'ShiftLeft' || code === 'ShiftRight') { startMagic(); return; }
     const n = Number(code.replace('Digit', '').replace('Numpad', ''));
     if (/^(Digit|Numpad)[1-8]$/.test(code)) {
       const m = byId(ROSTER[n - 1]);
@@ -439,9 +542,11 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       // if the top item's owner is not here yet, nothing to do: wait at the pile
     }
     const L = level!;
-    for (let i = 0; i < L.cues.length; i++) if (!cueDone.has(i) && Math.abs(L.cues[i].t - t) < 0.12) { const m = byId(L.cues[i].who); if (m.placed) tryCue(m, t); }
+    for (let i = 0; i < cues.length; i++) if (!cueDone.has(i) && Math.abs(cues[i].t - t) < 0.12) { const m = byId(cues[i].who); if (m.placed) tryCue(m, t); }
     if (cable && t - lastDis > 1) fixCable(t);
     if (fan && !fan.out && fan.t > 1) kickFan();
+    if (magic >= 1) startMagic();
+    for (const p of fx.targets(t)) if (p.age > 1.5 && (p.seed % 10) < 7) { catchFx(t, p.x, p.y); break; }
   }
   let lastDis = 0;
 
@@ -466,11 +571,11 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       if (m.anim && t - m.anim.t0 > m.anim.dur) { m.anim = null; if (spot === m) spot = null; }
     }
     // missed cues
-    for (let i = 0; i < L.cues.length; i++) {
-      const c = L.cues[i];
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i];
       if (cueDone.has(i) || t < c.t + win(c)) continue;
       cueDone.add(i);
-      if (byId(c.who).placed) { misses++; hype = Math.max(0, hype - 0.06); const m = byId(c.who); float(T('st.miss'), m.x, m.y - 130, '#ff9f7a', 16); }
+      if (byId(c.who).placed) { misses++; missCombo(); hype = Math.max(0, hype - 0.06); const m = byId(c.who); float(T('st.miss'), m.x, m.y - 130, '#ff9f7a', 16); }
     }
     // disasters
     while (disIdx < L.disasters.length && t >= L.disasters[disIdx].t) {
@@ -503,13 +608,16 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
     mosh = Math.max(0, mosh - dt);
     // the crowd: happy people score; when they are really into it, they bring the band a pint (Simon gets an ice tea)
     const md = mood(t);
-    if (t > 0) {
+    if (magicT > 0) { magicT = Math.max(0, magicT - dt); hype = 1; if (Math.random() < dt * 4) fx.confetti(100 + Math.random() * 760, 120 + Math.random() * 200, 30); }
+    fx.tick(t, hype);
+    // the crowd only scores once the whole band stands and the song runs on (no farming in the piano loop)
+    if (t > 0 && bandReady()) {
       const n = crowdCount(t);
       let happy = 0;
       for (let i = 0; i < n; i++) if (FANS[i].need < md) happy++;
       score += happy * dt * 2;
     }
-    drinkCool -= dt * (md > 0.6 ? 0.6 + md : 0);
+    drinkCool -= dt * (md > 0.6 && bandReady() ? 0.6 + md : 0);
     if (drinkCool <= 0 && t > 0) {
       drinkCool = 9;
       const placed = mus.filter((m) => m.placed && !m.anim);
@@ -865,8 +973,8 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
 
   function cueRings(t: number) {
     const L = level!;
-    for (let i = 0; i < L.cues.length; i++) {
-      const c = L.cues[i];
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i];
       if (cueDone.has(i) || t < c.t - 2.2 || t > c.t + win(c)) continue;
       const m = byId(c.who);
       if (!m.placed) continue;
@@ -874,10 +982,11 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       const s = depth(y);
       const k = clamp((c.t - t) / 2.2);
       const r = 26 + k * 80;
-      g.strokeStyle = c.big ? '#ffec00' : PAPER; g.lineWidth = c.big ? 5 : 3;
+      g.strokeStyle = c.gold ? '#ffd700' : c.big ? '#ffec00' : PAPER; g.lineWidth = c.big || c.gold ? 5 : 3;
+      if (c.gold) { g.save(); g.globalAlpha = 0.35 + 0.25 * Math.sin(t * 12); g.fillStyle = '#ffd700'; g.beginPath(); g.ellipse(x, y - 55 * s, 30, 33, 0, 0, Math.PI * 2); g.fill(); g.restore(); }
       g.beginPath(); g.ellipse(x, y - 55 * s, r, r * 1.1, 0, 0, Math.PI * 2); g.stroke();
       g.strokeStyle = 'rgba(255,236,0,.5)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y - 55 * s, 26, 28, 0, 0, Math.PI * 2); g.stroke();
-      text(c.big ? '★' : '!', x + 34 * s, y - 120 * s, c.big ? 30 : 24, c.big ? '#ffec00' : PAPER);
+      text(c.gold ? '×5' : c.big ? '★' : '!', x + 34 * s, y - 120 * s, c.big || c.gold ? 30 : 24, c.gold ? '#ffd700' : c.big ? '#ffec00' : PAPER);
       text(String(ROSTER.indexOf(m.id) + 1), x - 34 * s, y - 120 * s, 16, PAPER);
     }
   }
@@ -968,24 +1077,32 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       g.fillStyle = COLOR[m.id]; g.fillRect(x, 66 - 36 * lvl, 13, 36 * lvl);
       ell(x + 6.5, 76, 4, 4, on ? '#b2f06a' : m.cable ? '#ff5a3c' : waiting ? '#ffec00' : t >= m.entry ? '#ff5a3c' : '#3a4a46', 1);
     });
-    // song timeline with the entries
-    const x0 = 250, x1 = 710, y = 22;
-    const span = 50;
-    const tx = (v: number) => (v <= span ? lerp(x0, x0 + (x1 - x0) * 0.55, (v + SOUNDCHECK) / (span + SOUNDCHECK)) : lerp(x0 + (x1 - x0) * 0.55, x1, (v - span) / (L.song.duration - span)));
-    g.fillStyle = 'rgba(15,38,34,.85)'; g.beginPath(); g.roundRect(x0 - 14, 6, x1 - x0 + 28, 40, 10); g.fill();
-    g.fillStyle = '#28574e'; g.fillRect(x0, y - 3, x1 - x0, 6); g.fillStyle = '#ffec00'; g.fillRect(x0, y - 3, Math.max(0, tx(Math.min(t, L.song.duration)) - x0), 6);
-    g.fillStyle = PAPER; g.fillRect(tx(0) - 1, y - 8, 2, 16);
-    for (const m of mus) { const x = tx(m.entry); ell(x, y, 6, 6, m.placed ? COLOR[m.id] : '#0f2622', 2); if (!m.placed) { g.strokeStyle = COLOR[m.id]; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 3, 0, 7); g.stroke(); } }
-    for (const c of L.cues) if (c.big) text('★', tx(c.t), y, 12, cueDone.has(L.cues.indexOf(c)) ? '#6b6b4a' : '#ffec00');
-    g.font = '11px "DM Sans", system-ui, sans-serif'; g.fillStyle = PAPER; g.textAlign = 'left'; g.fillText('soundcheck', x0, 41);
-    g.textAlign = 'right'; g.fillText(fmt(L.song.duration), x1, 41); g.textAlign = 'center'; g.fillText(fmt(Math.max(0, t)), tx(Math.max(0, Math.min(t, L.song.duration))), 41);
-    ell(tx(Math.min(t, L.song.duration)), y, 5, 5, '#ffec00', 2);
-    // score + party meter
-    text(String(Math.round(score)).padStart(6, '0'), W - 14, 26, 26, '#ffec00', 'right');
-    g.fillStyle = 'rgba(15,38,34,.85)'; g.fillRect(W - 174, 44, 160, 14);
+    // the score, big in the middle (Monia 2026-12-03: score instead of the timeline)
+    g.fillStyle = 'rgba(15,38,34,.85)'; g.beginPath(); g.roundRect(236, 6, 488, 44, 12); g.fill();
+    text(Math.round(score).toLocaleString('nl-BE'), 480, 29, 34, '#ffec00');
+    if (combo > 0) text(`COMBO ${combo}`, 250, 29, 16, PAPER, 'left');
+    { const mk = mult(); if (mk > 1) text(`×${mk}`, 710, 29, 28 + (magicT > 0 ? Math.abs(Math.sin(t * 8)) * 6 : 0), magicT > 0 ? '#ff7ac8' : mk >= 8 ? '#ffd700' : PAL.lime, 'right'); }
+    // thin song progress under the score
+    g.fillStyle = '#28574e'; g.fillRect(250, 45, 460, 3); g.fillStyle = '#ffec00'; g.fillRect(250, 45, 460 * clamp(t / L.song.duration), 3);
+    // party meter
+    g.fillStyle = 'rgba(15,38,34,.85)'; g.fillRect(W - 174, 14, 160, 14);
     const hk = mood(t);
-    g.fillStyle = hk > 0.66 ? '#b2f06a' : hk > 0.4 ? '#ffec00' : '#ff7a4a'; g.fillRect(W - 172, 46, 156 * hk, 10);
-    g.font = '11px "DM Sans", system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = PAPER; g.fillText(`${T('st.party')} · ${crowdCount(t)} ${T('st.people')}`, W - 14, 72);
+    g.fillStyle = hk > 0.66 ? '#b2f06a' : hk > 0.4 ? '#ffec00' : '#ff7a4a'; g.fillRect(W - 172, 16, 156 * hk, 10);
+    g.font = '11px "DM Sans", system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = PAPER; g.fillText(`${T('st.party')} · ${crowdCount(t)} ${T('st.people')}`, W - 14, 42);
+    // MAGIC AND WONDER meter / button
+    const B = MAGIC_BTN, full = magic >= 1 && magicT <= 0;
+    g.fillStyle = 'rgba(15,38,34,.85)'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 8); g.fill();
+    const fillW = magicT > 0 ? (magicT / MAGIC_SECS) * (B.w - 6) : magic * (B.w - 6);
+    const gr = g.createLinearGradient(B.x, 0, B.x + B.w, 0); gr.addColorStop(0, '#ffec00'); gr.addColorStop(0.5, '#ff7ac8'); gr.addColorStop(1, '#6cbc92');
+    g.fillStyle = gr; g.beginPath(); g.roundRect(B.x + 3, B.y + 3, Math.max(0, fillW), B.h - 6, 6); g.fill();
+    if (full) { g.strokeStyle = Math.sin(t * 10) > 0 ? '#ffec00' : PAPER; g.lineWidth = 3; g.beginPath(); g.roundRect(B.x - 1, B.y - 1, B.w + 2, B.h + 2, 9); g.stroke(); }
+    text(magicT > 0 ? 'MAGIC ×2' : full ? T('st.magicGo') : 'MAGIC', B.x + B.w / 2, B.y + B.h / 2 + 1, 15, PAPER);
+    if (magicT > 0) {
+      const k = Math.sin(t * 6);
+      g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.12 + 0.06 * k;
+      const hue = (t * 120) % 360; g.fillStyle = `hsl(${hue},90%,55%)`; g.fillRect(0, 0, W, H); g.restore();
+      text('✦ MAGIC AND WONDER ✦', W / 2, 112, 26 + k * 2, '#ff7ac8');
+    }
     // what to do next
     let msg = '', bg = PAPER, fg = INK;
     const open = mus.filter((m) => !m.placed).sort((a, b) => a.entry - b.entry)[0];
@@ -1035,6 +1152,7 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
     crowd(t);
     const pp = clamp((t + SOUNDCHECK) / (level!.song.duration + SOUNDCHECK));
     fx.crowd(t, fxDt, hype, clamp((pp - 0.55) / 0.25), beatPhase(t)); fxDt = 0;
+    if (t > 0 && fall <= 0) fx.twinkles(t);
     front.forEach((i) => i.f());
     drawDrinks();
     if (grainPat) { g.fillStyle = grainPat; g.fillRect(0, 0, W, H); }
@@ -1057,6 +1175,7 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       text(stems!.err ? stems!.err : T('loading'), W / 2, 500, 16, PAPER);
     } else if (Math.floor(clk * 2) % 2 === 0) text(T('st.start'), W / 2, 486, 22, PAPER);
     if (best) text(`${T('best')}: ${best}`, W / 2, 522, 13, '#b9d2c6', 'center', false);
+    { const sd = opts.seed ?? daySeed(); text(`${T('st.remix')} ${String(sd % 100).padStart(2, '0')}/${String(Math.floor(sd / 100) % 100).padStart(2, '0')}`, W - 16, 24, 14, PAL.lime, 'right'); }
   }
 
   // the end: the whole stage rig falls over onto the band (Monia 2026-11-26)
@@ -1105,12 +1224,15 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
     const rows: [string, string][] = [
       [T('score'), String(Math.round(score))],
       [T('st.setupTime'), `${Math.round(setupT)} s`],
-      [T('st.spotCount'), `${hits} / ${level!.cues.length}`],
+      [T('st.spotCount'), `${hits} / ${cues.length}${misses === 0 && hits > 0 ? ' · FULL COMBO!' : ''}`],
+      [T('st.maxCombo'), String(maxCombo)],
+      [T('st.catches'), String(catches)],
+      [T('st.bonus'), String(bonusPts)],
       [T('st.drinks'), String(drinksGiven)],
       [T('st.fixes'), String(fixes)],
       [T('best'), String(best)],
     ];
-    rows.forEach(([k, v], i) => { text(k, W / 2 - 20, 170 + i * 34, 20, PAPER, 'right'); text(v, W / 2 + 20, 170 + i * 34, 20, '#ffec00', 'left'); });
+    rows.forEach(([k, v], i) => { text(k, W / 2 - 20, 160 + i * 31, 20, PAPER, 'right'); text(v, W / 2 + 20, 160 + i * 31, 20, '#ffec00', 'left'); });
     if (clk > 6) text(T('st.again'), W / 2, 440, 18, PAL.lime);
     g.globalAlpha = 1;
   }
@@ -1160,7 +1282,7 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       if (mode === 'end') {
         endScreen(modeT);
         if (modeT > 6 && (pointer || codes.some((c) => c === 'Space' || c === 'Enter'))) { mode = opts.board ? 'board' : 'intro'; modeT = 0; fall = 0; }
-        (window as any).__stage = { mode, score: Math.round(score), hits, misses, placed: mus.filter((m) => m.placed).length, perfectPlace, drinksGiven, fixes };
+        (window as any).__stage = { mode, score: Math.round(score), hits, misses, placed: mus.filter((m) => m.placed).length, perfectPlace, drinksGiven, fixes, maxCombo, catches, bonusPts, magicUses, fullBand, cues: cues.length };
         return;
       }
       if (mode === 'board') {
@@ -1189,9 +1311,10 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       update(t, dt);
       scene(t);
       hud(t);
-      (window as any).__stage = { mode, t, score: Math.round(score), hits, misses, placed: mus.filter((m) => m.placed).length, pile: pile.length, hype };
+      (window as any).__stage = { mode, t, score: Math.round(score), hits, misses, placed: mus.filter((m) => m.placed).length, pile: pile.length, hype, combo, mult: mult(), magic, magicT, catches, cues: cues.length };
       if (t >= level.song.duration) {
         stems.stop();
+        if (misses === 0 && hits > 0) { score += 20000; bonusPts += 20000; }
         mode = 'end'; modeT = 0;
         if (score > best) { best = Math.round(score); try { localStorage.setItem('sam-game-best-adulthood', String(best)); } catch {} }
         opts.board?.finish(score);
