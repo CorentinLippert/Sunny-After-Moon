@@ -14,7 +14,7 @@ const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 
 export type FxKind = 'ufo' | 'vimana' | 'birds' | 'meteor' | 'dragon' | 'dino' | 'aliens' | 'cows' | 'gnomes' | 'security'
   | 'gorilla' | 'rabbit' | 'rasta' | 'redcross' | 'smoke';
-interface Ev { kind: FxKind; t0: number; dur: number; seed: number }
+interface Ev { kind: FxKind; t0: number; dur: number; seed: number; caught?: boolean }
 interface Particle { x: number; y: number; vx: number; vy: number; t: number; life: number; col: string; kind: 'confetti' | 'bubble' | 'puff' | 'spark' }
 
 const DUR: Record<FxKind, number> = {
@@ -28,6 +28,8 @@ export function createFx(g: Ctx, text: (s: string, x: number, y: number, size?: 
   let parts: Particle[] = [];
   let moonHit = 1e9; // song time when the rocket hits the moon
   let flash = 0;
+  // happenings come from a shuffled deck, more often when the party is hot (Monia 2026-12-03)
+  let deck: FxKind[] = [], nextAt = 1e9, fxStart = 0, fxEnd = 0, rr = rng(1);
 
   function ell(x: number, y: number, rx: number, ry: number, fill: string, lw = 2) {
     g.beginPath(); g.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, Math.PI * 2);
@@ -62,20 +64,73 @@ export function createFx(g: Ctx, text: (s: string, x: number, y: number, size?: 
 
   // ---------- schedule ----------
   function schedule(duration: number, start: number, seed: number) {
-    const r = rng(seed);
-    events = []; parts = []; flash = 0;
-    let t = start + 2, i = 0;
-    const order = [...KINDS].filter((k) => k !== 'smoke').sort(() => r() - 0.5);
-    while (t < duration - 10) {
-      const kind = order[i % order.length]; i++;
-      events.push({ kind, t0: t, dur: DUR[kind], seed: Math.floor(r() * 1e6) });
-      // the festival gets crazier: from one thing every ~9 s to one every ~3.5 s
-      const k = (t - start) / (duration - start);
-      t += lerp(9, 3.5, k) + r() * 2;
-      if (i % order.length === 0) order.sort(() => r() - 0.5);
-    }
+    rr = rng(seed * 31 + 5);
+    events = []; parts = []; flash = 0; deck = [];
+    fxStart = start; fxEnd = duration - 10; nextAt = start + 2 + rr() * 4;
     for (let s = start + 20; s < duration - 8; s += 34) events.push({ kind: 'smoke', t0: s, dur: DUR.smoke, seed: s });
     moonHit = duration * 0.72;
+  }
+  // called every frame with song time: draws the next card from the deck when it is time
+  function tick(t: number, hype: number) {
+    if (t < nextAt || t >= fxEnd) return;
+    if (!deck.length) deck = KINDS.filter((k) => k !== 'smoke').sort(() => rr() - 0.5);
+    const kind = deck.pop()!;
+    events.push({ kind, t0: t, dur: DUR[kind], seed: Math.floor(rr() * 1e6) });
+    // the festival gets crazier over the song (from ~9 s to ~3.5 s between things), and faster when the crowd is wild
+    const k = clamp((t - fxStart) / (fxEnd - fxStart));
+    nextAt = t + lerp(9, 3.5, k) * lerp(1.35, 0.6, clamp(hype)) + rr() * 2.5;
+    events = events.filter((e) => t < e.t0 + e.dur + 1);
+  }
+  // where a happening can be clicked (null: not catchable)
+  function where(e: Ev, t: number): [number, number, number] | null {
+    const f = (t - e.t0) / e.dur, r = rng(e.seed);
+    const dir = r() < 0.5 ? 1 : -1, x = dir > 0 ? lerp(-120, 1080, f) : lerp(1080, -120, f);
+    switch (e.kind) {
+      case 'ufo': return [x, 80 + Math.sin(t * 2.5) * 30 + r() * 40, 55];
+      case 'vimana': return [x, 80 + Math.sin(t * 1.4) * 10, 75];
+      case 'birds': return [x - dir * 40, 80, 60];
+      case 'dragon': return [x, 120 + Math.sin(t * 4) * 22, 50];
+      case 'dino': return [x + dir * 30, 160, 65];
+      case 'aliens': { const k = f < 0.15 ? f / 0.15 : f > 0.85 ? (1 - f) / 0.15 : 1; return [480, lerp(-40, 70, Math.min(1, k * 2)), 60]; }
+      case 'cows': return [lerp(-100, 1060, f) - 90, 350, 70];
+      case 'gnomes': return [lerp(1000, -60, f) + 60, 370, 55];
+      case 'gorilla': return [lerp(-60, 1020, f), 470, 50];
+      case 'rabbit': return [lerp(1000, -40, f) - 6, 505, 35];
+      case 'rasta': return [700, 480, 40];
+      case 'redcross': return [lerp(1040, -160, f), 500, 60];
+      default: return null;
+    }
+  }
+  function targets(t: number) {
+    const out: { x: number; y: number; r: number; age: number; seed: number }[] = [];
+    for (const e of events) {
+      if (e.caught || t < e.t0 || t >= e.t0 + e.dur) continue;
+      const p = where(e, t);
+      if (p && p[0] > 20 && p[0] < 940 && p[1] > 10) out.push({ x: p[0], y: p[1], r: p[2], age: t - e.t0, seed: e.seed });
+    }
+    return out;
+  }
+  function hit(t: number, x: number, y: number) {
+    for (const e of events) {
+      if (e.caught || t < e.t0 || t >= e.t0 + e.dur) continue;
+      const p = where(e, t);
+      if (!p || Math.hypot(x - p[0], y - p[1]) > p[2]) continue;
+      e.caught = true; e.dur = t - e.t0 + 0.02; // gone in a puff of confetti
+      confetti(p[0], p[1], 70, e.seed);
+      for (let k = 0; k < 12; k++) parts.push({ x: p[0], y: p[1], vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, t: 0, life: 0.8, col: '#fdf3e1', kind: 'puff' });
+      return { kind: e.kind, x: p[0], y: p[1] };
+    }
+    return null;
+  }
+  // little twinkles show what can be caught
+  function twinkles(t: number) {
+    for (const p of targets(t)) {
+      const k = 0.5 + 0.5 * Math.sin(t * 9 + p.seed);
+      g.save(); g.translate(p.x + p.r * 0.6, p.y - p.r * 0.6); g.rotate(t * 2); g.globalAlpha = 0.5 + 0.5 * k;
+      g.fillStyle = '#ffec00'; g.strokeStyle = INK; g.lineWidth = 1.5;
+      g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, rr2 = i % 2 ? 3 : 9 + k * 3; g.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); } g.closePath(); g.fill(); g.stroke();
+      g.restore();
+    }
   }
   const active = (t: number, where: FxKind[]) => events.filter((e) => where.includes(e.kind) && t >= e.t0 && t < e.t0 + e.dur);
 
@@ -346,5 +401,5 @@ export function createFx(g: Ctx, text: (s: string, x: number, y: number, size?: 
     if (flash > 0) { g.fillStyle = `rgba(255,255,255,${flash * 0.5})`; g.fillRect(0, 0, 960, 540); flash = Math.max(0, flash - dt * 4); }
   }
 
-  return { schedule, sky, moon, stage, crowd, confetti, strobe, stepParts, get parts() { return parts.length; } };
+  return { schedule, tick, hit, targets, twinkles, sky, moon, stage, crowd, confetti, strobe, stepParts, get parts() { return parts.length; } };
 }

@@ -46,3 +46,12 @@ python3 scripts/game/toon_heads.py public/images/heads public/game/toon
 ```
 
 Test: `/game/?level=adulthood&autoplay&nosound&rate=4` plays the whole level with a bot (must end with 8/8 placed).
+
+Since 2026-12-03 the cues in `adulthood.json` are only a cue *sheet*: the game draws its own random cues on the beat
+grid per run (`makeCues` in `src/game/stage.ts`), seeded by the UTC date (daily remix, same for everybody that day;
+`&seed=N` forces one). Loud parts of the sheet get bursts; 4-5 big tricks and ~5% golden cues (x5) are random.
+Scoring: combo multiplier x2/x4/x8 at 10/25/50 hits in a row (a miss drops one step), MAGIC AND WONDER mode
+(meter fills with perfects, X/Shift or the HUD button, 10 s of double multiplier), bonuses for 20 perfects in a row,
+all 8 musicians in a row and a full combo, and catching happenings (UFO, dino, cows...) by clicking them.
+The crowd only scores once the whole band stands (no farming in the piano loop). A perfect bot run scores ~0.9-1.1 M;
+the leaderboard limits are in `supabase/sam_game_leaderboard_2026-12-03_combos.sql`.

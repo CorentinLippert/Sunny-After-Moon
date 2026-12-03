@@ -825,7 +825,7 @@ export async function startGame(canvas: HTMLCanvasElement, texts: Record<string,
     else askName(enterStage);
   }
   function enterStage() {
-    if (!stage) stage = createStage(canvas, T, { autoplay, virtual, rate, board: new board.RunBoard('adulthood', ranked, T) });
+    if (!stage) stage = createStage(canvas, T, { autoplay, virtual, rate, board: new board.RunBoard('adulthood', ranked, T), seed: params.get('seed') ? Number(params.get('seed')) : undefined });
     stage.wake();
     canvas.width = 960; canvas.height = 540;
     canvas.style.imageRendering = 'auto';
