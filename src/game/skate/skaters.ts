@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { part, sphere, capsule, at, roundBox, INK } from './toon';
 
 type Hair = 'dreads' | 'quiff' | 'wavy' | 'mohawk' | 'bigcurls' | 'short' | 'longcurls' | 'curlyshort';
-type Beard = 'full' | 'short' | 'chin' | 'goatee' | 'stubble';
-type Mouth = 'smile' | 'grin' | 'open' | 'flat';
+type Beard = 'full' | 'short' | 'chin' | 'goatee' | 'stubble' | 'light';
+type Mouth = 'smile' | 'grin' | 'open' | 'flat' | 'beam';
 
 export interface SkaterDef {
   id: string; name: string;
@@ -20,7 +20,7 @@ export const SKATERS: SkaterDef[] = [
   { id: 'yorick', name: 'Yorick', skin: '#ebb792', hair: '#9a7444', hairStyle: 'quiff', beard: '#80603a', beardStyle: ['short'], mouth: 'grin', tee: '#30302e', pants: '#3d5a80', shoes: '#fdf3e1', deck: '#6cbc92', wheels: '#ffec00' },
   { id: 'corentin', name: 'Corentin', skin: '#ecba98', hair: '#7a6656', hairStyle: 'wavy', beard: '#5e4433', beardStyle: ['full'], mouth: 'grin', tee: '#2fb06c', pants: '#2b2b33', shoes: '#ffec00', deck: '#ce460a', wheels: '#6cbc92' },
   { id: 'hans', name: 'Hans', skin: '#dba381', hair: '#151313', hairStyle: 'mohawk', beard: '#251b15', beardStyle: ['short'], mouth: 'flat', tee: '#6f5848', pants: '#1f1f22', shoes: '#96261b', deck: '#b2cc3c', wheels: '#96261b' },
-  { id: 'tijl', name: 'Tijl', skin: '#e5b08e', hair: '#2b1e16', hairStyle: 'bigcurls', beard: '#2b1e16', beardStyle: ['full'], mouth: 'smile', tee: '#dcd0b6', pants: '#4a6a8c', shoes: '#6cbc92', deck: '#fcc400', wheels: '#fdf3e1' },
+  { id: 'tijl', name: 'Tijl', skin: '#e5b08e', hair: '#6e4a2e', hairStyle: 'bigcurls', beard: '#6a4a32', beardStyle: ['light'], mouth: 'beam', tee: '#dcd0b6', pants: '#4a6a8c', shoes: '#6cbc92', deck: '#fcc400', wheels: '#fdf3e1' },
   { id: 'wim', name: 'Wim', skin: '#d99f7b', hair: '#4b3627', hairStyle: 'short', beard: '#7a6c60', beardStyle: ['stubble'], mouth: 'smile', tee: '#26374d', collar: '#3fae6a', pants: '#56483c', shoes: '#fcc400', deck: '#96261b', wheels: '#ffec00' },
   { id: 'simon', name: 'Simon', skin: '#dca886', hair: '#5c3f28', hairStyle: 'longcurls', beard: '#3a2a1e', beardStyle: ['goatee'], mouth: 'flat', tee: '#181818', pants: '#7a3b2a', shoes: '#b2cc3c', deck: '#6cbc92', wheels: '#ce460a' },
   { id: 'tomas', name: 'Tomas', skin: '#f0c7a9', hair: '#2d2823', hairStyle: 'curlyshort', beard: '#2d2823', beardStyle: ['chin'], mouth: 'open', tee: '#222222', pants: '#3b4f45', shoes: '#ce460a', deck: '#ffec00', wheels: '#6cbc92' },
@@ -127,8 +127,9 @@ function buildFace(d: SkaterDef, head: THREE.Group) {
     head.add(at(g, s * 0.105, 0.075, 0.25));
     eyes.push(g);
     const brow = part(capsule(0.018, 0.09), d.hair);
-    brow.position.set(s * 0.11, 0.2, 0.27);
-    brow.rotation.z = Math.PI / 2 + s * 0.2;
+    const happy = d.mouth === 'beam';
+    brow.position.set(s * 0.11, happy ? 0.215 : 0.2, 0.27);
+    brow.rotation.z = Math.PI / 2 + s * (happy ? -0.18 : 0.2);
     head.add(brow);
   }
   // beard first, so nose and mouth sit on top of it
@@ -136,6 +137,10 @@ function buildFace(d: SkaterDef, head: THREE.Group) {
     if (b === 'full') head.add(at(part(sphere(0.29, 20), d.beard), 0, -0.19, 0.06, 1.0, 0.78, 0.88));
     if (b === 'short') head.add(at(part(sphere(0.29, 20), d.beard), 0, -0.15, 0.03, 1.0, 0.66, 0.92));
     if (b === 'stubble') head.add(at(part(sphere(0.3, 20), d.beard), 0, -0.13, 0.015, 1.0, 0.62, 0.96));
+    if (b === 'light') {
+      // short trimmed beard along the jaw
+      head.add(at(part(sphere(0.28, 20), d.beard), 0, -0.24, 0.0, 0.88, 0.46, 0.92));
+    }
     if (b === 'chin') head.add(at(part(sphere(0.12, 14), d.beard), 0, -0.32, 0.17, 1.2, 1.2, 0.8));
     if (b === 'goatee') {
       head.add(at(part(sphere(0.06, 12), d.beard), 0, -0.32, 0.22, 1, 1.9, 0.8));
@@ -154,6 +159,15 @@ function buildFace(d: SkaterDef, head: THREE.Group) {
     m.rotation.z = d.mouth === 'smile' ? Math.PI : Math.PI * 1.5 - 0.3;
     m.position.set(0, d.mouth === 'smile' ? -0.12 : -0.19, mz);
     head.add(m);
+  } else if (d.mouth === 'beam') {
+    // wide open warm smile with teeth, and rosy cheeks
+    const half = (r: number) => new THREE.SphereGeometry(r, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
+    const g = new THREE.Group();
+    g.add(at(part(half(0.1), INK, false), 0, 0, 0, 1.45, 1.0, 0.4));
+    g.add(at(part(half(0.1), '#ffffff', false), 0, 0.0, 0.006, 1.3, 0.32, 0.4));
+    g.add(at(part(sphere(0.05, 12), '#e0607a', false), 0, -0.07, 0.004, 1.3, 0.45, 0.4));
+    head.add(at(g, 0, -0.15, 0.285));
+    for (const s of [-1, 1]) head.add(at(part(sphere(0.06, 12), '#f0a08c', false), s * 0.17, -0.07, 0.23, 1.2, 0.8, 0.6));
   } else {
     const big = d.mouth === 'grin';
     const g = new THREE.Group();
