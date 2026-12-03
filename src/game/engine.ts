@@ -10,6 +10,7 @@ import { createPoster } from './poster';
 const SPEED = 180;
 const G = 1100;
 const JUMP = -360;
+const STAGE_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Ccircle cx='18' cy='18' r='13' fill='none' stroke='white' stroke-width='6'/%3E%3Ccircle cx='18' cy='18' r='13' fill='none' stroke='%23e0242a' stroke-width='3'/%3E%3Ccircle cx='18' cy='18' r='5' fill='%23e0242a' stroke='white' stroke-width='2'/%3E%3C/svg%3E") 18 18, crosshair`;
 const JUMP2 = -320;
 const GLIDE_FALL = 70;
 const TRAMP = -560;
@@ -829,6 +830,8 @@ export async function startGame(canvas: HTMLCanvasElement, texts: Record<string,
     stage.wake();
     canvas.width = 960; canvas.height = 540;
     canvas.style.imageRendering = 'auto';
+    // a red dot with a red ring, so the mouse stays visible in the busy parts (Monia 2026-12-03)
+    canvas.style.cursor = STAGE_CURSOR;
     mode = 'stage'; modeT = 0;
     stage.enter();
   }
@@ -837,6 +840,7 @@ export async function startGame(canvas: HTMLCanvasElement, texts: Record<string,
     canvas.width = W; canvas.height = H;
     canvas.style.imageRendering = 'pixelated';
     c.imageSmoothingEnabled = false;
+    canvas.style.cursor = '';
     mode = 'menu'; modeT = 0;
   }
   function drawMenu(t: number) {

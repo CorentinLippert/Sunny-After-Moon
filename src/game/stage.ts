@@ -67,16 +67,15 @@ function makeCues(L: StageLevel, seed: number): Cue[] {
   const start = (L.loop ? L.loop[1] : 12) + 0.3, end = L.song.duration - 8;
   const bars: number[] = [];
   for (let i = 0; i + 3 < beats.length; i += 4) if (beats[i] >= start && beats[i] < end) bars.push(i);
-  // big tricks: 4 or 5, spread over the song after the first minute, never two in a row for the same musician
+  // big tricks: 4 or 5 at random moments (any beat after the first 30 s, at least 25 s apart), random musicians
   const nBig = 4 + (r() < 0.5 ? 1 : 0), big: Cue[] = [];
-  const from = 60, span = (end - 4 - from) / nBig;
   let lastBig = '';
-  for (let k = 0; k < nBig; k++) {
-    const want = from + span * (k + 0.2 + r() * 0.6);
-    const bi = bars.reduce((a, b) => (Math.abs(beats[b] - want) < Math.abs(beats[a] - want) ? b : a), bars[0]);
+  for (let tries = 0; big.length < nBig && tries < 500; tries++) {
+    const bi = bars[Math.floor(r() * bars.length)] + Math.floor(r() * 4), bt = beats[bi];
+    if (bt < 30 || bt > end - 6 || big.some((b) => Math.abs(b.t - bt) < 25)) continue;
     let who = ROSTER[Math.floor(r() * 8)]; if (who === lastBig) who = ROSTER[(ROSTER.indexOf(who) + 3) % 8];
     lastBig = who;
-    big.push({ t: beats[bi], who, big: true, anim: BIG_ANIMS[Math.floor(r() * BIG_ANIMS.length)] });
+    big.push({ t: bt, who, big: true, anim: BIG_ANIMS[Math.floor(r() * BIG_ANIMS.length)] });
   }
   const out: Cue[] = [...big];
   const recent: string[] = [];
@@ -494,7 +493,7 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
   }
   const onStageFloor = (x: number, y: number) => y > BL[1] - 20 && y < FL[1] + 10 && x > lerp(BL[0], FL[0], (y - BL[1]) / (FL[1] - BL[1])) - 10 && x < lerp(BR[0], FR[0], (y - BL[1]) / (FL[1] - BL[1])) + 10;
 
-  const MAGIC_BTN = { x: W - 174, y: 80, w: 160, h: 30 };
+  const MAGIC_BTN = { x: W - 174, y: 50, w: 160, h: 30 };
   function click(x: number, y: number, t: number) {
     if (x > MAGIC_BTN.x && x < MAGIC_BTN.x + MAGIC_BTN.w && y > MAGIC_BTN.y && y < MAGIC_BTN.y + MAGIC_BTN.h) { startMagic(); return; }
     if (fan && !fan.out && Math.hypot(x - fan.x, y - (fan.y - 40)) < 50) { kickFan(); return; }
@@ -1078,28 +1077,18 @@ export function createStage(canvas: HTMLCanvasElement, T: (k: string) => string,
       g.fillStyle = COLOR[m.id]; g.fillRect(x, 66 - 36 * lvl, 13, 36 * lvl);
       ell(x + 6.5, 76, 4, 4, on ? '#b2f06a' : m.cable ? '#ff5a3c' : waiting ? '#ffec00' : t >= m.entry ? '#ff5a3c' : '#3a4a46', 1);
     });
-    // song timeline with the entries
-    const x0 = 250, x1 = 710, y = 22;
-    const span = 50;
-    const tx = (v: number) => (v <= span ? lerp(x0, x0 + (x1 - x0) * 0.55, (v + SOUNDCHECK) / (span + SOUNDCHECK)) : lerp(x0 + (x1 - x0) * 0.55, x1, (v - span) / (L.song.duration - span)));
-    g.fillStyle = 'rgba(15,38,34,.85)'; g.beginPath(); g.roundRect(x0 - 14, 6, x1 - x0 + 28, 40, 10); g.fill();
-    g.fillStyle = '#28574e'; g.fillRect(x0, y - 3, x1 - x0, 6); g.fillStyle = '#ffec00'; g.fillRect(x0, y - 3, Math.max(0, tx(Math.min(t, L.song.duration)) - x0), 6);
-    g.fillStyle = PAPER; g.fillRect(tx(0) - 1, y - 8, 2, 16);
-    for (const m of mus) { const x = tx(m.entry); ell(x, y, 6, 6, m.placed ? COLOR[m.id] : '#0f2622', 2); if (!m.placed) { g.strokeStyle = COLOR[m.id]; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 3, 0, 7); g.stroke(); } }
-    for (const c of cues) if (c.big) text('★', tx(c.t), y, 12, cueDone.has(cues.indexOf(c)) ? '#6b6b4a' : '#ffec00');
-    g.font = '11px "DM Sans", system-ui, sans-serif'; g.fillStyle = PAPER; g.textAlign = 'left'; g.fillText('soundcheck', x0, 41);
-    g.textAlign = 'right'; g.fillText(fmt(L.song.duration), x1, 41); g.textAlign = 'center'; g.fillText(fmt(Math.max(0, t)), tx(Math.max(0, Math.min(t, L.song.duration))), 41);
-    ell(tx(Math.min(t, L.song.duration)), y, 5, 5, '#ffec00', 2);
-    // score + party meter
-    text(String(Math.round(score)).padStart(6, '0'), W - 14, 26, 26, '#ffec00', 'right');
-    g.fillStyle = 'rgba(15,38,34,.85)'; g.fillRect(W - 174, 44, 160, 14);
+    // the score, big in the middle (Monia 2026-12-03: score instead of the timeline)
+    g.fillStyle = 'rgba(15,38,34,.85)'; g.beginPath(); g.roundRect(236, 6, 488, 44, 12); g.fill();
+    text(Math.round(score).toLocaleString('nl-BE'), 480, 29, 34, '#ffec00');
+    if (combo > 0) text(`COMBO ${combo}`, 250, 29, 16, PAPER, 'left');
+    { const mk = mult(); if (mk > 1) text(`×${mk}`, 710, 29, 28 + (magicT > 0 ? Math.abs(Math.sin(t * 8)) * 6 : 0), magicT > 0 ? '#ff7ac8' : mk >= 8 ? '#ffd700' : PAL.lime, 'right'); }
+    // thin song progress under the score
+    g.fillStyle = '#28574e'; g.fillRect(250, 45, 460, 3); g.fillStyle = '#ffec00'; g.fillRect(250, 45, 460 * clamp(t / L.song.duration), 3);
+    // party meter
+    g.fillStyle = 'rgba(15,38,34,.85)'; g.fillRect(W - 174, 14, 160, 14);
     const hk = mood(t);
-    g.fillStyle = hk > 0.66 ? '#b2f06a' : hk > 0.4 ? '#ffec00' : '#ff7a4a'; g.fillRect(W - 172, 46, 156 * hk, 10);
-    g.font = '11px "DM Sans", system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = PAPER; g.fillText(`${T('st.party')} · ${crowdCount(t)} ${T('st.people')}`, W - 14, 72);
-    // combo + multiplier
-    if (combo > 0) text(`COMBO ${combo}`, W - 182, 26, 18, PAPER, 'right');
-    const mk = mult();
-    if (mk > 1) text(`×${mk}`, W - 182, 50, 26 + (magicT > 0 ? Math.abs(Math.sin(t * 8)) * 6 : 0), magicT > 0 ? '#ff7ac8' : mk >= 8 ? '#ffd700' : PAL.lime, 'right');
+    g.fillStyle = hk > 0.66 ? '#b2f06a' : hk > 0.4 ? '#ffec00' : '#ff7a4a'; g.fillRect(W - 172, 16, 156 * hk, 10);
+    g.font = '11px "DM Sans", system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = PAPER; g.fillText(`${T('st.party')} · ${crowdCount(t)} ${T('st.people')}`, W - 14, 42);
     // MAGIC AND WONDER meter / button
     const B = MAGIC_BTN, full = magic >= 1 && magicT <= 0;
     g.fillStyle = 'rgba(15,38,34,.85)'; g.beginPath(); g.roundRect(B.x, B.y, B.w, B.h, 8); g.fill();
