@@ -50,7 +50,11 @@ export function startPreview(canvas: HTMLCanvasElement, ui: HTMLElement) {
   const who = row('row');
   const whoBtns = [btn(who, 'Everybody', () => pick(-1)), ...SKATERS.map((d, i) => btn(who, d.name, () => pick(i)))];
   const tr = row('row');
-  const LABEL: Record<Trick, string> = { ollie: 'Ollie', kickflip: 'Kickflip', shuvit: '360 Shove-it', spin: '360 Spin', grab: 'Indy grab', manual: 'Manual', bail: 'Bail!', surf: 'Crowdsurf' };
+  const LABEL: Record<Trick, string> = {
+    ollie: 'Ollie', kickflip: 'Kickflip', shuvit: '360 Shove-it', spin: '360 Spin', grab: 'Indy grab', manual: 'Manual', grind: 'Grind',
+    backflip: 'Backflip', frontflip: 'Frontflip', superman: 'Superman', helicopter: 'Helicopter', handplant: 'Handstand',
+    hattrick: 'Board on the head', airguitar: 'Air guitar', bail: 'Bail!', surf: 'Crowdsurf',
+  };
   for (const t of TRICKS) btn(tr, LABEL[t], () => {
     const now = performance.now() / 1000;
     (selected < 0 ? skaters : [skaters[selected]]).forEach((s, i) => s.play(t, now + (selected < 0 ? i * 0.08 : 0)));
@@ -68,7 +72,7 @@ export function startPreview(canvas: HTMLCanvasElement, ui: HTMLElement) {
   // tricks fire on the beat (86 BPM half-time), so wait a bit before the first one
   const BEAT = 60 / 86;
   let nextAuto = 1;
-  const easy: Trick[] = ['ollie', 'kickflip', 'shuvit', 'spin', 'grab', 'manual', 'kickflip', 'spin', 'bail', 'surf'];
+  const easy: Trick[] = [...TRICKS, 'kickflip', 'backflip', 'spin'];
 
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;

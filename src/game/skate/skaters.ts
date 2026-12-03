@@ -26,9 +26,22 @@ export const SKATERS: SkaterDef[] = [
   { id: 'tomas', name: 'Tomas', skin: '#f0c7a9', hair: '#2d2823', hairStyle: 'curlyshort', beard: '#2d2823', beardStyle: ['chin'], mouth: 'open', tee: '#222222', pants: '#3b4f45', shoes: '#ce460a', deck: '#ffec00', wheels: '#6cbc92' },
 ];
 
-export const TRICKS = ['ollie', 'kickflip', 'shuvit', 'spin', 'grab', 'manual', 'bail', 'surf'] as const;
+export const TRICKS = [
+  'ollie', 'kickflip', 'shuvit', 'spin', 'grab', 'manual', 'grind', 'backflip', 'frontflip',
+  'superman', 'helicopter', 'handplant', 'hattrick', 'airguitar', 'bail', 'surf',
+] as const;
 export type Trick = (typeof TRICKS)[number];
-const DUR: Record<Trick, number> = { ollie: 0.8, kickflip: 0.95, shuvit: 0.95, spin: 1.15, grab: 1.25, manual: 1.6, bail: 2.8, surf: 4.4 };
+const DUR: Record<Trick, number> = {
+  ollie: 0.8, kickflip: 0.95, shuvit: 0.95, spin: 1.15, grab: 1.25, manual: 1.6, grind: 2.2, backflip: 1.35, frontflip: 1.35,
+  superman: 1.5, helicopter: 1.8, handplant: 2.0, hattrick: 1.7, airguitar: 1.8, bail: 2.8, surf: 4.4,
+};
+
+// Band logo for the shirts, loaded once.
+let logoTex: THREE.Texture | null = null;
+function logo() {
+  if (!logoTex) { logoTex = new THREE.TextureLoader().load('/images/logo-640.webp'); logoTex.colorSpace = THREE.SRGBColorSpace; }
+  return logoTex;
+}
 
 const BEAT = 60 / 86; // "For the People" half-time beat
 const BOARD_TOP = 0.165;
@@ -189,9 +202,13 @@ export interface Skater {
 export function createSkater(d: SkaterDef): Skater {
   const root = new THREE.Group();
   const air = new THREE.Group(); root.add(air);
+  // flips turn around the middle of the body, not the feet
+  const FLIP_Y = 0.75;
+  const flip = new THREE.Group(); flip.position.y = FLIP_Y; air.add(flip);
+  const body = new THREE.Group(); body.position.y = -FLIP_Y; flip.add(body);
 
   // --- board
-  const board = new THREE.Group(); board.position.y = 0.12; air.add(board);
+  const board = new THREE.Group(); board.position.y = 0.12; body.add(board);
   const deck = part(roundBox(0.82, 0.035, 0.25, 0.11), d.deck); deck.position.y = 0.02; board.add(deck);
   for (const s of [-1, 1]) {
     const tail = part(roundBox(0.18, 0.035, 0.25, 0.1), d.deck);
@@ -209,10 +226,15 @@ export function createSkater(d: SkaterDef): Skater {
   }
 
   // --- rider
-  const rider = new THREE.Group(); rider.position.y = BOARD_TOP; air.add(rider);
+  const rider = new THREE.Group(); rider.position.y = BOARD_TOP; body.add(rider);
   const upper = new THREE.Group(); rider.add(upper);
   upper.add(at(part(sphere(0.17, 18), d.pants), 0, 0.5, 0, 1.15, 0.8, 0.85));
   upper.add(at(part(capsule(0.19, 0.2), d.tee), 0, 0.72, 0, 1, 1, 0.78));
+  const print = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.193, 0.193, 0.2, 16, 1, true, -0.62, 1.24),
+    new THREE.MeshToonMaterial({ map: logo(), transparent: true, alphaTest: 0.4 }),
+  );
+  upper.add(at(print, 0, 0.71, 0.002, 1, 1, 0.8));
   if (d.collar) upper.add(at(part(new THREE.TorusGeometry(0.09, 0.025, 8, 20), d.collar), 0, 0.92, 0.02, 1, 1, 1).rotateX(Math.PI / 2 - 0.25));
   upper.add(at(part(capsule(0.06, 0.06), d.skin), 0, 0.94, 0));
   const head = new THREE.Group(); head.position.set(0, 1.2, 0); upper.add(head);
@@ -246,6 +268,13 @@ export function createSkater(d: SkaterDef): Skater {
   }
   crowd.visible = false;
 
+  // a rail that pops out of the ground for the grind, with sparks
+  const rail = new THREE.Group(); root.add(rail);
+  const bar = part(new THREE.CylinderGeometry(0.035, 0.035, 1.8, 10), '#ffec00'); bar.rotation.z = Math.PI / 2; bar.position.y = 0.35; rail.add(bar);
+  for (const x of [-0.75, 0.75]) rail.add(at(part(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 8), '#9aa0a6'), x, 0.17, 0));
+  rail.visible = false;
+  const sparks = [...Array(10)].map(() => { const m = new THREE.Mesh(sphere(0.022, 6), new THREE.MeshBasicMaterial({ color: '#ffb000' })); root.add(m); m.visible = false; return m; });
+
   let trick: Trick | null = null, t0 = 0;
   const blinkAt = 1 + Math.random() * 3;
   const hipY = 0.52;
@@ -258,7 +287,7 @@ export function createSkater(d: SkaterDef): Skater {
     const hands = [new THREE.Vector3(-0.5, 0.66 + 0.05 * b, 0.08), new THREE.Vector3(0.5, 0.66 - 0.05 * b, 0.08)];
     let boardRot = new THREE.Euler(0, 0, 0), boardOff = new THREE.Vector3(0, 0.12, 0);
     let riderRot = new THREE.Euler(0, 0, 0), riderOff = new THREE.Vector3(0, BOARD_TOP, 0);
-    let wheelOut = 0, crowdUp = 0, headSpin = 0;
+    let wheelOut = 0, crowdUp = 0, headSpin = 0, flipX = 0, flipZ = 0, railUp = 0, grinding = false, headBang = 0;
 
     let k = trick ? (now - t0) / DUR[trick] : 1;
     if (trick && k >= 1) { trick = null; k = 1; }
@@ -314,6 +343,70 @@ export function createSkater(d: SkaterDef): Skater {
         crouch += 0.3 * fall;
         break;
       }
+      case 'backflip': case 'frontflip':
+        tuck(0.12, 0.85, 0.85);
+        y = hop(k, 0.12, 0.9, 1.25);
+        flipX = (trick === 'backflip' ? -1 : 1) * Math.PI * 2 * smooth((k - 0.17) / 0.62);
+        hands[0].set(-0.18, 0.35, 0.2); hands[1].set(0.18, 0.35, 0.2);
+        break;
+      case 'grind': {
+        // hop onto the rail, slide with sparks, hop off
+        railUp = smooth(k / 0.1) * (1 - smooth((k - 0.9) / 0.1));
+        const on = k > 0.22 && k < 0.78;
+        y = k < 0.22 ? 0.35 * smooth((k - 0.08) / 0.14) + hop(k, 0.08, 0.22, 0.35)
+          : on ? 0.35 - 0.12 : 0.23 * (1 - smooth((k - 0.78) / 0.12)) + hop(k, 0.78, 0.92, 0.3);
+        grinding = on;
+        boardRot.y = on ? 0.12 * Math.sin(now * 3) : 0;
+        lean = on ? 0.2 * Math.sin(now * 5) : 0;
+        crouch += on ? 0.35 : 0.2;
+        hands[0].set(-0.6, 0.8 + 0.2 * Math.sin(now * 6), 0.1); hands[1].set(0.6, 0.8 - 0.2 * Math.sin(now * 6), 0.1);
+        break;
+      }
+      case 'superman': {
+        // let go of the board and fly flat over it, arms forward
+        y = hop(k, 0.1, 0.9, 1.15);
+        const f = smooth((k - 0.22) / 0.15) * (1 - smooth((k - 0.68) / 0.15));
+        riderRot.z = -1.45 * f; riderOff.set(0.1 * f, BOARD_TOP + 0.55 * f, 0);
+        hands[0].set(-0.1, 1.15 + 0.1 * f, 0.15); hands[1].set(0.1, 1.15 + 0.1 * f, 0.15);
+        if (f < 0.2) { hands[0].set(-0.5, 0.7, 0.1); hands[1].set(0.5, 0.7, 0.1); }
+        break;
+      }
+      case 'helicopter': {
+        // lie flat in the air and spin like a rotor
+        y = hop(k, 0.1, 0.9, 1.05);
+        const f = smooth((k - 0.15) / 0.12) * (1 - smooth((k - 0.72) / 0.12));
+        riderRot.x = -1.5 * f; riderOff.y = BOARD_TOP + 0.75 * f;
+        spin = Math.PI * 6 * smooth((k - 0.15) / 0.62);
+        hands[0].set(-0.75, 0.85, 0); hands[1].set(0.75, 0.85, 0);
+        break;
+      }
+      case 'handplant': {
+        // upside down on the board, legs kicking
+        const f = smooth((k - 0.1) / 0.2) * (1 - smooth((k - 0.75) / 0.2));
+        riderRot.z = Math.PI * f;
+        riderOff.y = BOARD_TOP + 1.47 * f + hop(k, 0.08, 0.32, 0.5) + hop(k, 0.72, 0.95, 0.5);
+        hands[0].set(-0.22, 1.3, 0.05); hands[1].set(0.22, 1.3, 0.05);
+        if (f < 0.4) { hands[0].set(-0.5, 0.7, 0.1); hands[1].set(0.5, 0.7, 0.1); }
+        crouch = 0.1 + 0.4 * Math.abs(Math.sin(now * 8)) * f;
+        break;
+      }
+      case 'hattrick': {
+        // kick the board up, it lands on the head, then back under the feet
+        y = hop(k, 0.08, 0.9, 0.95);
+        const up = smooth((k - 0.15) / 0.17) * (1 - smooth((k - 0.66) / 0.14));
+        boardOff.y = 0.12 + 1.73 * up + hop(k, 0.15, 0.32, 0.6) + hop(k, 0.66, 0.8, 0.4);
+        boardRot.x = Math.PI * 2 * smooth((k - 0.15) / 0.17);
+        hands[0].set(-0.32, 1.25 * up + 0.7 * (1 - up), 0.1); hands[1].set(0.32, 1.25 * up + 0.7 * (1 - up), 0.1);
+        break;
+      }
+      case 'airguitar':
+        tuck(0.12, 0.85, 0.3);
+        y = hop(k, 0.1, 0.9, 1.0);
+        hands[0].set(-0.42, 0.8, 0.28);
+        hands[1].set(0.08, 0.55 + 0.14 * Math.sin(now * 32), 0.3);
+        headBang = 0.45 * Math.sin(now * 16) * hop(k, 0.1, 0.9, 1);
+        lean = -0.15;
+        break;
       case 'surf': {
         // wheels come off, the crowd lifts the board, surf stance on the hands
         wheelOut = smooth(k / 0.12) * (1 - smooth((k - 0.88) / 0.1));
@@ -329,6 +422,16 @@ export function createSkater(d: SkaterDef): Skater {
     crouch = Math.min(1, crouch);
 
     air.position.y = y; air.rotation.y = spin;
+    flip.rotation.set(flipX, 0, flipZ);
+    rail.visible = railUp > 0.001;
+    rail.position.y = -0.4 * (1 - railUp);
+    sparks.forEach((sp, i) => {
+      sp.visible = grinding;
+      if (grinding) {
+        const ph = (now * 3 + i / sparks.length) % 1;
+        sp.position.set(-0.05 + (i % 2 ? 1 : -1) * ph * 0.5, 0.3 + ph * 0.25 - ph * ph * 0.4, 0.05 * (i % 3 - 1));
+      }
+    });
     board.position.copy(boardOff); board.rotation.copy(boardRot);
     rider.position.copy(riderOff); rider.rotation.copy(riderRot);
     for (const [i, w] of wheels.entries()) {
@@ -346,7 +449,7 @@ export function createSkater(d: SkaterDef): Skater {
     const drop = crouch * 0.3;
     upper.position.set(0, -drop + bob * 0.3, 0);
     upper.rotation.set(crouch * 0.25, 0, lean);
-    head.rotation.set(0.12 * b * (trick ? 0.3 : 1), 0.25 * Math.sin(now * 0.7) + headSpin, headSpin * 0.5);
+    head.rotation.set(0.12 * b * (trick ? 0.3 : 1) + headBang, 0.25 * Math.sin(now * 0.7) + headSpin, headSpin * 0.5);
     for (const [i, a] of arms.entries()) {
       const target = hands[i].clone().sub(upper.position);
       limb(a.arm, SH[i], target, 0.3 + 0.11);
