@@ -196,6 +196,9 @@ export interface Skater {
   root: THREE.Group;
   /** the pop-up grind rail, so a level can hide it and grind on its own rails */
   rail: THREE.Object3D;
+  board: THREE.Object3D;
+  /** pose the skater at a fixed phase of a trick, with the height left to the caller */
+  pose(trick: Trick | null, k: number, now: number): void;
   play(trick: Trick, now: number): void;
   update(now: number): void;
   busy(now: number): boolean;
@@ -468,7 +471,12 @@ export function createSkater(d: SkaterDef): Skater {
 
   update(0);
   return {
-    def: d, root, rail,
+    def: d, root, rail, board,
+    pose(tr, k, now) {
+      if (tr) { trick = tr; t0 = now - k * DUR[tr]; } else trick = null;
+      update(now);
+      air.position.y = 0;
+    },
     play(tr, now) { trick = tr; t0 = now; },
     update,
     busy: (now) => !!trick && now - t0 < DUR[trick],
