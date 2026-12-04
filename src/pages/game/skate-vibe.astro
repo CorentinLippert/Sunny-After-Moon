@@ -1,0 +1,51 @@
+---
+// Work-in-progress look of game level 3 ("For the People"): festival, colours and the four moods. Not linked from the menu.
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Level 3 look · Sunny After Moon</title>
+    <link rel="icon" href="/favicon.png" type="image/png" />
+  </head>
+  <body>
+    <canvas id="vibe"></canvas>
+    <div id="ui">
+      <h1 id="mood">For the People</h1>
+      <div class="row">
+        <button type="button" data-shot="0">1 · Afternoon</button>
+        <button type="button" data-shot="1">2 · Golden hour</button>
+        <button type="button" data-shot="2">3 · Dusk</button>
+        <button type="button" data-shot="3">4 · Night</button>
+      </div>
+    </div>
+    <p id="hint">Drag to turn the camera, scroll to zoom</p>
+  </body>
+</html>
+
+<style is:global>
+  html, body { margin: 0; height: 100%; background: #1b1030; overflow: hidden; font-family: system-ui, sans-serif; }
+  #vibe { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #ui { position: fixed; left: 12px; right: 12px; top: 10px; display: grid; gap: 8px; pointer-events: none; }
+  #ui h1 { margin: 0; font-size: clamp(16px, 2.4vw, 26px); color: #ffec00; -webkit-text-stroke: 1px #3a140c; text-shadow: 2px 2px 0 #3a140c; }
+  #ui .row { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+  #ui button { font: 700 14px system-ui, sans-serif; color: #3a140c; background: #fdf3e1; border: 3px solid #3a140c; border-radius: 999px; padding: 5px 12px; box-shadow: 2px 2px 0 #3a140c; cursor: pointer; }
+  #ui button:hover { background: #ffec00; }
+  #hint { position: fixed; bottom: 8px; left: 0; right: 0; margin: 0; text-align: center; color: #fdf3e1; font-size: 13px; opacity: 0.8; pointer-events: none; }
+  body.clean #ui, body.clean #hint { display: none; }
+</style>
+
+<script>
+  import { startVibe } from '../../game/skate/vibe';
+  const params = new URLSearchParams(location.search);
+  const shot = params.has('shot') ? Number(params.get('shot')) - 1 : undefined;
+  if (params.has('clean')) document.body.classList.add('clean');
+  const app = startVibe(document.getElementById('vibe') as HTMLCanvasElement, {
+    shot,
+    onMood: (name) => { (document.getElementById('mood') as HTMLElement).textContent = `For the People · ${name}`; },
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-shot]').forEach((b) => (b.onclick = () => app.setShot(Number(b.dataset.shot))));
+  (window as any).vibe = app;
+</script>

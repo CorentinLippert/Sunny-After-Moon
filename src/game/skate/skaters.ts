@@ -31,7 +31,7 @@ export const TRICKS = [
   'superman', 'helicopter', 'handplant', 'hattrick', 'airguitar', 'bail', 'surf',
 ] as const;
 export type Trick = (typeof TRICKS)[number];
-const DUR: Record<Trick, number> = {
+export const DUR: Record<Trick, number> = {
   ollie: 0.8, kickflip: 0.95, shuvit: 0.95, spin: 1.15, grab: 1.25, manual: 1.6, grind: 2.2, backflip: 1.35, frontflip: 1.35,
   superman: 1.5, helicopter: 1.8, handplant: 2.0, hattrick: 1.7, airguitar: 1.8, bail: 2.8, surf: 4.4,
 };
@@ -194,6 +194,8 @@ function buildFace(d: SkaterDef, head: THREE.Group) {
 export interface Skater {
   def: SkaterDef;
   root: THREE.Group;
+  /** the pop-up grind rail, so a level can hide it and grind on its own rails */
+  rail: THREE.Object3D;
   play(trick: Trick, now: number): void;
   update(now: number): void;
   busy(now: number): boolean;
@@ -466,7 +468,7 @@ export function createSkater(d: SkaterDef): Skater {
 
   update(0);
   return {
-    def: d, root,
+    def: d, root, rail,
     play(tr, now) { trick = tr; t0 = now; },
     update,
     busy: (now) => !!trick && now - t0 < DUR[trick],
