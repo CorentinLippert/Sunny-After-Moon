@@ -203,7 +203,7 @@ export function buildLevel(map: SongMap): Level {
       if (barBeat !== 0 && barBeat !== 2) continue;
       if (bar % 2 === 0 && barBeat === 0) { const c = add(i, 'kicker', 2); arcNotes(c.t, c.air, 3); }
       else if (barBeat === 0) add(i, 'crate', 1);
-      else add(i, H(i) > 0.4 ? 'gap' : 'barrier', 1);
+      else add(i, H(i) > 0.4 && sec === 'drive' ? 'gap' : 'barrier', 1); // no holes in the catwalk
     } else if (sec === 'verse') {
       if (barBeat !== 0 && barBeat !== 2) continue;
       let e = 0; for (let j = 0; j < 4; j++) e += E(i + j); e /= 4;

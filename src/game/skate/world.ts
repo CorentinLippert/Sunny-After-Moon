@@ -103,7 +103,7 @@ export function buildWorld(L: Level, scene: THREE.Scene, lite: boolean): World {
     const W = 3.4;
     const pieces: [number, number][] = [];
     let a = XSTART;
-    for (const [g0, g1] of L.gaps) { pieces.push([a, g0]); a = g1; }
+    for (const [g0, g1] of L.gaps) if (g1 < XL) { pieces.push([a, g0]); a = g1; }
     pieces.push([a, XL]);
     const deckMat = toon('#e6d8bb'), skirtMat = toon('#ce460a');
     for (const [x0, x1] of pieces) {
