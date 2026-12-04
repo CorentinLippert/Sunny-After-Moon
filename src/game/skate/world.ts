@@ -195,6 +195,15 @@ export function buildWorld(L: Level, scene: THREE.Scene, lite: boolean): World {
       const col = PAL[(Math.round(x) % 3) + 2];
       g.add(part(roundBox(0.7, 0.4, 0.5, 0.05), col).translateY(0.2)); g.add(part(roundBox(0.7, 0.4, 0.5, 0.05), col).translateY(0.6).rotateY(0.2));
       for (let i = 0; i < 6; i++) g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8), toon('#6b3a1a')).translateX(-0.2 + (i % 3) * 0.2).translateY(0.85).translateZ(i < 3 ? -0.1 : 0.1));
+    } else if (c.kind === 'hop') {
+      // a wobbly tower of festival beer cups (low: a quick stab hop clears it)
+      const g = new THREE.Group(); g.position.set(x, L.trackY(x), 0); group.add(g);
+      const rows = c.h! < 0.3 ? [3, 2] : [4, 3, 2, 1], cupH = c.h! / rows.length;
+      rows.forEach((n, r) => { for (let k = 0; k < n; k++) {
+        const cup = part(new THREE.CylinderGeometry(0.075, 0.055, cupH * 0.95, 10), r % 2 ? '#fcc400' : '#ffec00', false);
+        cup.position.set(0, cupH * (r + 0.5), (k - (n - 1) / 2) * 0.16); g.add(cup);
+        const foam = part(new THREE.CylinderGeometry(0.072, 0.072, 0.025, 10), '#fdf3e1', false); foam.position.set(0, cupH * (r + 1) - 0.01, (k - (n - 1) / 2) * 0.16); g.add(foam);
+      } });
     } else if (c.kind === 'barrier') {
       const g = new THREE.Group(); g.position.set(x, L.trackY(x), 0); group.add(g);
       g.add(part(roundBox(0.25, 1.1, 3, 0.05), '#c7ccd1').translateY(0.55));

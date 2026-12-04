@@ -50,7 +50,7 @@
   @media (pointer: coarse) {
     .sk-touch { display: block; }
     .sk-touch button { pointer-events: auto; font: 900 20px system-ui; color: #3a140c; background: rgba(253,243,225,0.85); border: 3px solid #3a140c; border-radius: 16px; }
-    .sk-tl { position: absolute; left: 10px; bottom: 60px; display: grid; grid-template-columns: repeat(3, 52px); gap: 6px; }
+    .sk-tl { position: absolute; left: 10px; bottom: 44px; display: grid; grid-template-columns: repeat(3, 62px); gap: 6px; } .sk-tl button { height: 54px; }
     .sk-jump { position: absolute; right: 14px; bottom: 30px; width: 120px; height: 120px; border-radius: 50% !important; background: #ffec00 !important; }
     .sk-hype { bottom: 8px; }
     .sk-lane { bottom: 4px; } .sk-lane canvas { max-width: 40vw; }
@@ -64,7 +64,17 @@
   .sk-pick button, .sk-go, .sk-again { font: 800 15px system-ui; color: #3a140c; background: #fdf3e1; border: 3px solid #3a140c; border-radius: 99px; padding: 6px 14px; box-shadow: 2px 2px 0 #3a140c; cursor: pointer; }
   .sk-pick button.on { background: #6cbc92; }
   .sk-go, .sk-again { font-size: 24px; padding: 10px 30px; background: #ffec00; }
-  .sk-keys { font-size: 13px; opacity: 0.85; }
+  .sk-keys { display: grid; gap: 6px; font-size: 15px; font-weight: 600; background: rgba(27,16,48,0.6); padding: 12px 18px; border-radius: 14px; }
+  kbd { display: inline-block; min-width: 1.6em; padding: 1px 7px; margin: 0 3px; font: 900 14px system-ui; color: #3a140c; background: #fdf3e1; border: 2px solid #3a140c; border-bottom-width: 4px; border-radius: 7px; text-align: center; }
+  .sk-legend { position: absolute; right: 12px; top: 56px; display: grid; gap: 4px; padding: 8px 10px; background: rgba(27,16,48,0.55); border-radius: 12px; font-size: 13px; font-weight: 700; }
+  .sk-legend .lg-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .7; margin-top: 2px; }
+  .lg-row { display: flex; align-items: center; gap: 6px; opacity: .55; transition: opacity .1s, transform .1s; }
+  .lg-row kbd { min-width: 2.2em; }
+  .lg-row.fit { opacity: 1; } .lg-row.fit kbd { background: #6cbc92; }
+  .lg-row.hit { transform: scale(1.12); } .lg-row.hit kbd { background: #ffec00; }
+  .sk-touch button.fit { background: #6cbc92 !important; } .sk-touch button.hit { background: #ffec00 !important; }
+  .sk-touch small { display: block; font-size: 9px; font-weight: 800; line-height: 1; }
+  @media (pointer: coarse) { .sk-legend { display: none; } }
 </style>
 
 <script>

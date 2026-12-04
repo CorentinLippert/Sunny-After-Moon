@@ -92,8 +92,15 @@ export function createSim(L: Level, musician: string): Sim {
     s.mode = s.mode === 'pipe' ? 'pipe' : 'bail'; s.bailT = s.t;
     ev('bail', why);
   };
+  // the cue you are jumping for (a stab hop can sit on the half-beat): the nearest one within reach
+  const jumpCue = (t: number) => {
+    let best: Cue | undefined;
+    for (const c of L.cues) if (Math.abs(c.t - t) < 0.2 && (!best || Math.abs(c.t - t) < Math.abs(best.t - t))) best = c;
+    return best;
+  };
   const judge = (t: number) => {
-    const nb = L.nearestBeat(t), d = Math.abs(nb.d);
+    const c = jumpCue(t);
+    const d = c ? Math.abs(c.t - t) : Math.abs(L.nearestBeat(t).d);
     if (d < 0.075) { s.perfects++; s.hype = Math.min(1, s.hype + 0.03); ev('judge', 'PERFECT'); return 2; }
     if (d < 0.15) { ev('judge', 'GOOD'); return 1; }
     return 0;
@@ -103,7 +110,7 @@ export function createSim(L: Level, musician: string): Sim {
     const g0 = s.y, x1 = V * (s.t + air), g1 = ground(x1, s.t + air) ?? L.trackY(x1);
     s.vy = (g1 - g0) / air + (G * air) / 2;
     s.mode = 'air'; s.airT0 = s.t; s.airA = air;
-    if (label) addTrick(label, label === 'Ollie' ? 50 : 200, j === 2 ? 2 : 1);
+    if (label) addTrick(label, label === 'Ollie' || label === 'Hop' ? 50 : 200, j === 2 ? 2 : 1);
     else if (j === 2) s.combo.mult += 1;
   };
   const kickerAt = (t: number) => L.cues.find((c) => (c.kind === 'kicker' || c.kind === 'mega' || c.kind === 'launch' || c.kind === 'throw') && !usedCue.has(c) && Math.abs(c.t - t) < 0.2);
@@ -157,11 +164,14 @@ export function createSim(L: Level, musician: string): Sim {
 
     // --- inputs
     for (const k of keys) {
+      // pressed just before touching down (stab hops follow each other): land now and jump again
+      if (k === 'jump' && s.mode === 'air' && s.airA > 0 && s.airT0 + s.airA - t < 0.16 && !s.trick) { s.y = ground(s.x, t) ?? s.y; land(); }
       if (k === 'jump' && (s.mode === 'ride' || s.mode === 'grind')) {
         const kick = kickerAt(t);
         const j = judge(t);
+        const hop = jumpCue(t);
         if (kick) { usedCue.add(kick); launch(kick, j); }
-        else { if (s.mode === 'grind') bankGrind(); takeOff(L.airFor(t, 1), j, 'Ollie'); }
+        else { if (s.mode === 'grind') bankGrind(); takeOff(hop?.kind === 'hop' ? hop.air : L.airFor(t, 1), j, hop?.kind === 'hop' ? 'Hop' : 'Ollie'); }
       } else if ((k === 'left' || k === 'right' || k === 'down' || k === 'up' || k === 'special') && s.mode === 'air') startTrick(k);
     }
 
@@ -227,7 +237,7 @@ export function createSim(L: Level, musician: string): Sim {
       if (c.x === undefined || c.kind === 'gap' || hitCue.has(c)) continue;
       if (Math.abs(s.x - c.x) > c.w!) continue;
       const base = L.section(c.t) === 'cables' ? L.cableY(c.x) : L.section(c.t) === 'crowdsurf' ? L.crowdY(c.x, c.t) : L.trackY(c.x);
-      if (s.y - base < c.h! && s.mode !== 'bail') { hitCue.add(c); bail(c.kind === 'guard' ? 'Security!' : c.kind === 'bird' ? 'Seagull!' : c.kind === 'barrier' ? 'Barrier!' : 'Crate!'); }
+      if (s.y - base < c.h! && s.mode !== 'bail') { hitCue.add(c); bail(c.kind === 'hop' ? 'Cups everywhere!' : c.kind === 'guard' ? 'Security!' : c.kind === 'bird' ? 'Seagull!' : c.kind === 'barrier' ? 'Barrier!' : 'Crate!'); }
     }
     // --- notes
     L.notes.forEach((n, i) => {
@@ -242,7 +252,7 @@ export function createSim(L: Level, musician: string): Sim {
   function launch(c: Cue, j: number) {
     const label = c.kind === 'launch' ? 'TOWER LAUNCH' : c.kind === 'throw' ? 'Crowd Toss' : c.kind === 'mega' ? 'MEGA Air' : 'Big Air';
     if (c.kind === 'launch' || c.kind === 'throw') ev('launch', label);
-    takeOff(c.air, j, undefined);
+    takeOff(Math.max(c.air * 0.8, c.t + c.air - s.t), j, undefined); // land on the beat even when you jumped a bit early or late
     addTrick(label, c.kind === 'launch' ? 1000 : c.kind === 'mega' ? 500 : c.kind === 'throw' ? 600 : 300, j === 2 ? 2 : 1);
   }
 

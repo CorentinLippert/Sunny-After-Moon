@@ -1,7 +1,7 @@
 // Level 3 "For the People": the playable skate level (three.js). Song clock -> fixed-step simulation -> 3D + HUD.
 import * as THREE from 'three';
 import { buildLevel, V, type Level, type SongMap } from './level';
-import { createSim, STEP, MAX_MULT, type Key, type Sim } from './sim';
+import { createSim, STEP, MAX_MULT, TRICK, SIGNATURE, type Key, type Sim } from './sim';
 import { botKeys } from './bot';
 import { buildWorld, type World } from './world';
 import { SKATERS, createSkater, type Skater, type Trick } from './skaters';
@@ -34,8 +34,18 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
       <div class="sk-hint"></div>
       <div class="sk-lane"><canvas width="360" height="44"></canvas></div>
       <div class="sk-hype"><i></i><span>FOR THE PEOPLE</span></div>
+      <div class="sk-legend">
+        <div class="lg-row" data-k="jump"><kbd>SPACE</kbd><span>Jump, on the beat</span></div>
+        <div class="lg-title">In the air</div>
+        <div class="lg-row" data-k="left"><kbd>←</kbd><span>Kickflip</span></div>
+        <div class="lg-row" data-k="right"><kbd>→</kbd><span>360 Shove-it</span></div>
+        <div class="lg-row" data-k="down"><kbd>↓</kbd><span>Grab (hold)</span></div>
+        <div class="lg-row" data-k="up"><kbd>↑</kbd><span>Back/Frontflip (big air)</span></div>
+        <div class="lg-row" data-k="special"><kbd>E</kbd><span class="sig-name">Signature</span></div>
+        <div class="lg-row" data-k="hype"><kbd>Q</kbd><span>FOR THE PEOPLE ×2</span></div>
+      </div>
       <div class="sk-touch">
-        <div class="sk-tl"><button data-k="up">↑</button><button data-k="left">←</button><button data-k="down">↓</button><button data-k="right">→</button><button data-k="special">★</button><button data-k="hype">⚡</button></div>
+        <div class="sk-tl"><button data-k="left">←<small>Kickflip</small></button><button data-k="up">↑<small>Flip</small></button><button data-k="right">→<small>Shove-it</small></button><button data-k="down">↓<small>Grab</small></button><button data-k="special">★<small class="sig-name">Special</small></button><button data-k="hype">⚡<small>Mode</small></button></div>
         <button class="sk-jump" data-k="jump">JUMP</button>
       </div>
     </div>
@@ -44,7 +54,14 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
       <p>Skate down the festival on the beat. Jump on the beat, do tricks in the air, chain them into combos.</p>
       <div class="sk-pick"></div>
       <button class="sk-go">START</button>
-      <p class="sk-keys">SPACE / tap = jump · in the air: ← kickflip · → shove-it · ↓ grab · ↑ flip · E signature trick · Q when the meter is full = FOR THE PEOPLE mode</p>
+      <div class="sk-keys">
+        <div><kbd>SPACE</kbd> or tap: jump, on the beat</div>
+        <div><b>In the air</b> (finish the trick before you land, or you bail!)</div>
+        <div><kbd>←</kbd> Kickflip <kbd>→</kbd> 360 Shove-it <kbd>↓</kbd> Grab (hold)</div>
+        <div><kbd>↑</kbd> Backflip / Frontflip: only in big airs (kickers) <kbd>E</kbd> <span class="sig-name">signature trick</span>: big airs</div>
+        <div><kbd>Q</kbd> when the meter is full: FOR THE PEOPLE mode, points ×2</div>
+        <div>The keys light up green when the trick still fits before landing.</div>
+      </div>
     </div>
     <div class="sk-end" hidden></div>`;
   const canvas = host.querySelector('.sk-canvas') as HTMLCanvasElement;
@@ -54,14 +71,18 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
   const lane = ($('.sk-lane canvas') as HTMLCanvasElement).getContext('2d')!;
 
   let musician = opts.musician && SKATERS.some((s) => s.id === opts.musician) ? opts.musician : 'corentin';
+  const setSig = () => host.querySelectorAll('.sig-name').forEach((el) => (el.textContent = (el.closest('.sk-touch') ? '' : '') + SIGNATURE[musician].name));
   const pick = $('.sk-pick');
   for (const d of SKATERS) {
     const b = document.createElement('button'); b.textContent = d.name; b.dataset.id = d.id;
-    b.onclick = () => { musician = d.id; pick.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
+    b.onclick = () => { musician = d.id; pick.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); setSig(); };
     if (d.id === musician) b.classList.add('on');
     pick.append(b);
   }
 
+  setSig();
+  const legendRows = [...host.querySelectorAll<HTMLElement>('.sk-legend .lg-row, .sk-touch [data-k]')];
+  const flash = new Map<string, number>();
   // ---- three.js
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, preserveDrawingBuffer: !!opts.autoplay });
   renderer.setPixelRatio(Math.min(lite ? 1.5 : 2, devicePixelRatio));
@@ -105,7 +126,7 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     if (a !== lastA) { lastA = a; lastAPerf = performance.now(); return a; }
     return audio.paused ? a : a + (performance.now() - lastAPerf) / 1000;
   };
-  const press = (k: Key) => { if (running) queue.push({ k, t: songTime() }); };
+  const press = (k: Key) => { if (running) { queue.push({ k, t: songTime() }); flash.set(k, performance.now()); } };
   const onKey = (e: KeyboardEvent, down: boolean) => {
     const k = KEYMAP[e.code]; if (!k) return;
     if (running) e.preventDefault();
@@ -151,7 +172,8 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     [9.5, 20, 'SPACE / tap: jump over the crates ON THE BEAT'],
     [20.5, 32, 'Kickers! In the air: ← kickflip  → shove-it  ↓ grab  ↑ flip  E signature'],
     [32, 42, 'Land the trick before you touch down, or you bail!'],
-    [43, 52, 'Jump onto the rails and barriers to grind'],
+    [44, 52, 'Staccato! Hop the beer cups on every stab, some sit on the half-beat (pink dots)'],
+    [60, 66, 'Jump onto the rails and barriers to grind'],
     [88.5, 96, 'Chorus: big airs! Flips fit in the big ones'],
     [L.T.launch - 3, L.T.launch + 0.5, 'Hold on: TO THE TOWER!'],
     [L.T.cables, L.T.cables + 6, 'Grind the cables over the crowd! Jump the seagulls'],
@@ -179,14 +201,16 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     for (let i = nb.i - 1; i < nb.i + 7; i++) {
       const bt = L.beatAt(i); const x = x0 + (bt - t) * px; if (x < 10 || x > w - 6) continue;
       c.fillStyle = 'rgba(253,243,225,0.45)'; c.fillRect(x - 1, 12, 2, 20);
+      const xh = x + ((L.beatAt(i + 1) - bt) / 2) * px; if (xh < w - 6) { c.fillStyle = 'rgba(253,243,225,0.2)'; c.fillRect(xh - 1, 17, 2, 10); }
     }
     for (const cue of L.cues) {
       if (cue.t < t - 0.3 || cue.t > t + ahead) continue;
       const x = x0 + (cue.t - t) * px; if (x < 10) continue;
       const big = cue.kind === 'kicker' || cue.kind === 'mega' || cue.kind === 'launch';
       const opt = cue.kind === 'rail' || cue.kind === 'rack';
-      c.fillStyle = big ? '#6cbc92' : opt ? '#fcc400' : '#ce460a';
-      c.beginPath(); c.arc(x, h / 2, big ? 9 : 7, 0, Math.PI * 2); c.fill();
+      const hop = cue.kind === 'hop';
+      c.fillStyle = big ? '#6cbc92' : opt ? '#fcc400' : hop ? '#ff4fd8' : '#ce460a';
+      c.beginPath(); c.arc(x, h / 2, big ? 9 : hop ? 5.5 : 7, 0, Math.PI * 2); c.fill();
       c.strokeStyle = '#3a140c'; c.lineWidth = 2; c.stroke();
     }
     const pulse = Math.max(0, 1 - Math.abs(nb.d) / 0.12);
@@ -287,7 +311,23 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     W.birds.forEach((b, i) => b.wings.forEach((wg, j) => (wg.rotation.x = (j ? 1 : -1) * Math.sin(t * 14 + i) * 0.7)));
     band.forEach((b, i) => b.pose(i % 2 ? 'airguitar' : null, 0.2 + ((t * 0.7 + i * 0.13) % 0.6), t));
     if (fwT > 0) fireworks(t - fwT);
-    // HUD
+    // HUD: which tricks still fit before landing
+    {
+      const inAir = sim.mode === 'air' || (sim.mode === 'pipe' && sim.airA > 0 && t - sim.airT0 < sim.airA);
+      const left = inAir ? sim.airT0 + sim.airA - t : 0;
+      const fits: Record<string, boolean> = {
+        jump: sim.mode === 'ride' || sim.mode === 'grind' || (sim.mode === 'pipe' && !inAir),
+        left: inAir && !sim.trick && left > TRICK.left.beats * L.B, right: inAir && !sim.trick && left > TRICK.right.beats * L.B,
+        down: inAir && !sim.trick && left > 0.25 * L.B, up: inAir && !sim.trick && left > TRICK.up.beats * L.B,
+        special: inAir && !sim.trick && left > SIGNATURE[musician].beats * L.B, hype: sim.hype >= 1,
+      };
+      const nowP = performance.now();
+      for (const r of legendRows) {
+        const k = r.dataset.k!;
+        r.classList.toggle('fit', !!fits[k]);
+        r.classList.toggle('hit', nowP - (flash.get(k) ?? -1e9) < 180);
+      }
+    }
     scoreEl.textContent = fmt(sim.score);
     progEl.style.width = `${Math.min(100, (t / L.T.end) * 100)}%`;
     const c = sim.combo;

@@ -41,6 +41,14 @@ for i, t in enumerate(grid):
     E.append(seg(rms, t, t1)); PE.append(float(max(at(t), at(t + a / 2)))); TON.append(seg(rh, t, t1) / (seg(rp, t, t1) + 1e-6))
 norm = lambda v: (np.array(v) - np.percentile(v, 5)) / (np.percentile(v, 95) - np.percentile(v, 5) + 1e-9)
 E, PE, TON = [np.clip(norm(v), 0, 1) for v in (E, PE, TON)]
+# staccato stabs: onset strength on the beat and on the off-beat (half-beat), mid/high band (horns, guitars, keys)
+mid = librosa.onset.onset_strength(S=librosa.amplitude_to_db(S[(f > 400) & (f < 6000)]), sr=sr, hop_length=hop)
+def peak(env, t, w=0.05):
+    i0, i1 = int((t - w) * sr / hop), int((t + w) * sr / hop) + 1
+    return float(env[max(0, i0):max(i0 + 1, i1)].max())
+ON = [peak(mid, t) for t in grid]; OFF = [peak(mid, t + a / 2) for t in grid]
+allv = np.array(ON + OFF); lo, hi = np.percentile(allv, 10), np.percentile(allv, 97)
+ON = np.clip((np.array(ON) - lo) / (hi - lo), 0, 1); OFF = np.clip((np.array(OFF) - lo) / (hi - lo), 0, 1)
 
 SECTIONS = [  # (start s, kind) from the analysis + listening (thread notes 2026-12-03/04)
     (0.0, 'intro'), (9.6, 'build'), (20.8, 'drive'), (43.1, 'verse'), (88.9, 'chorus'), (113.8, 'verse'),
@@ -52,5 +60,6 @@ json.dump({
     'beats': [round(float(t), 3) for t in grid],
     'sections': [{'t': t, 'kind': k} for t, k in SECTIONS],
     'energy': [round(float(v), 2) for v in E], 'hits': [round(float(v), 2) for v in PE], 'tonal': [round(float(v), 2) for v in TON],
+    'on': [round(float(v), 2) for v in ON], 'off': [round(float(v), 2) for v in OFF],
 }, open(out, 'w'))
 print('beats', len(grid))

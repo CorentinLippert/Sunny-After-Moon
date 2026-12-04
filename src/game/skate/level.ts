@@ -6,13 +6,15 @@ export interface SongMap {
   duration: number; beat: number; beats: number[];
   sections: { t: number; kind: string }[];
   energy: number[]; hits: number[]; tonal: number[];
+  /** mid-band hit strength on each beat (on) and on the half-beat after it (off), 0..1: the staccato stabs */
+  on?: number[]; off?: number[];
 }
 
 export const V = 8; // metres per second
 export const G = 32; // gravity
 export const DX = 0.5; // track profile sample spacing (m)
 
-export type CueKind = 'crate' | 'barrier' | 'gap' | 'kicker' | 'mega' | 'rail' | 'rack' | 'launch' | 'bird' | 'guard' | 'floatie' | 'throw';
+export type CueKind = 'crate' | 'barrier' | 'gap' | 'kicker' | 'mega' | 'rail' | 'rack' | 'launch' | 'bird' | 'guard' | 'floatie' | 'throw' | 'hop';
 export interface Cue {
   i: number; // index of the beat to jump on
   t: number; // time of that beat
@@ -80,6 +82,7 @@ export function buildLevel(map: SongMap): Level {
   const R = rng(20241); // fixed seed
   const E = (i: number) => map.energy[Math.max(0, Math.min(map.energy.length - 1, i))] ?? 0.5;
   const H = (i: number) => map.hits[Math.max(0, Math.min(map.hits.length - 1, i))] ?? 0.5;
+  const ON = (i: number) => map.on?.[i] ?? 0, OFF = (i: number) => map.off?.[i] ?? 0;
   const TON = (i: number) => map.tonal[Math.max(0, Math.min(map.tonal.length - 1, i))] ?? 0.5;
 
   // ---- track profile (downhill; steeper when the music is louder) + ledges in the break
@@ -136,6 +139,18 @@ export function buildLevel(map: SongMap): Level {
     busyUntil = i + airBeats + (kind === 'rail' || kind === 'rack' ? Math.round(((extra.t1 ?? t) - t) / B) : 0);
     return c;
   };
+  // staccato: a short hop on every stab, on the beat or on the half-beat (a half-beat hop when the next stab is half a beat later)
+  const STAB = 0.5;
+  const stabs = (i: number) => [ON(i) > STAB ? 0 : -1, OFF(i) > STAB ? 1 : -1].filter((h) => h >= 0).map((h) => 2 * i + h); // half-beat indices
+  const halfAt = (h: number) => { const i = Math.floor(h / 2); return h % 2 ? (beatAt(i) + beatAt(i + 1)) / 2 : beatAt(i); };
+  const staccatoBar = (ib: number) => { let n = 0; for (let j = 0; j < 4; j++) n += stabs(ib + j).length; return n >= 2; };
+  let busyHalf = -1; // half-beat index until which no hop may start
+  const addHop = (h: number, halves: number) => {
+    const t = halfAt(h), air = halfAt(h + halves) - t;
+    const c: Cue = { i: Math.floor(h / 2), t, kind: 'hop', air, x: V * (t + air / 2), w: halves === 1 ? 0.15 : 0.2, h: halves === 1 ? 0.2 : 0.55 };
+    cues.push(c); busyHalf = h + halves; busyUntil = Math.ceil((h + halves) / 2) - 1;
+    return c;
+  };
   const arcNotes = (t: number, air: number, count: number) => {
     const y0 = groundRide(V * t), y1 = groundRide(V * (t + air));
     const vy = (y1 - y0) / air + (G * air) / 2;
@@ -150,9 +165,21 @@ export function buildLevel(map: SongMap): Level {
   for (let i = i0; i < iEnd; i++) {
     const t = beatAt(i);
     if (t >= T.launch - 0.01 && t < T.cables - 0.01) continue;
-    if (i <= busyUntil) continue;
     const sec = section(t);
     const barBeat = (i - i0) % 4, bar = Math.floor((i - i0) / 4);
+    const stacc = (sec === 'drive' || sec === 'verse' || sec === 'break') && staccatoBar(i - barBeat) && beatAt(i + 6) < T.launch;
+    if (stacc) {
+      if (i < busyUntil) continue;
+      for (const h of stabs(i)) {
+        if (h < busyHalf) continue;
+        const spansDrop = drops.some((d) => d > V * halfAt(h) - 1 && d < V * halfAt(h + 2) + 1);
+        if (spansDrop) continue;
+        const next = stabs(i).concat(stabs(i + 1)).find((n) => n > h);
+        addHop(h, next === h + 1 ? 1 : 2);
+      }
+      continue;
+    }
+    if (i <= busyUntil || 2 * i < busyHalf) continue;
     if (Math.abs(t - T.launch) < 0.01) continue;
     if (beatAt(i + 5) > T.launch && t < T.launch) continue; // keep the run-up to the big launch clear
     if (beatAt(i + 3) > T.crowd && t < T.crowd) continue; // and the drop from the cables into the crowd
