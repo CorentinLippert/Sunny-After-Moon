@@ -1,0 +1,36 @@
+---
+// Work-in-progress preview of the 3D skaters for game level 3 ("For the People"). Not linked from the menu.
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Skaters preview · Sunny After Moon</title>
+    <link rel="icon" href="/favicon.png" type="image/png" />
+  </head>
+  <body>
+    <canvas id="skate"></canvas>
+    <div id="ui"><h1>For the People · skaters preview</h1></div>
+    <p id="hint">Drag to turn the camera, scroll to zoom</p>
+  </body>
+</html>
+
+<style is:global>
+  html, body { margin: 0; height: 100%; background: #1b1030; overflow: hidden; font-family: system-ui, sans-serif; }
+  #skate { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #ui { position: fixed; left: 12px; right: 12px; top: 10px; display: grid; gap: 8px; pointer-events: none; }
+  #ui h1 { margin: 0; font-size: clamp(16px, 2.4vw, 26px); color: #ffec00; -webkit-text-stroke: 1px #3a140c; text-shadow: 2px 2px 0 #3a140c; }
+  #ui .row { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+  #ui button { font: 700 14px system-ui, sans-serif; color: #3a140c; background: #fdf3e1; border: 3px solid #3a140c; border-radius: 999px; padding: 5px 12px; box-shadow: 2px 2px 0 #3a140c; cursor: pointer; }
+  #ui button:hover { background: #ffec00; }
+  #ui button.on { background: #6cbc92; }
+  #hint { position: fixed; bottom: 8px; left: 0; right: 0; margin: 0; text-align: center; color: #fdf3e1; font-size: 13px; opacity: 0.8; pointer-events: none; }
+</style>
+
+<script>
+  import { startPreview } from '../../game/skate/preview';
+  const app = startPreview(document.getElementById('skate') as HTMLCanvasElement, document.getElementById('ui') as HTMLElement);
+  (window as any).skatePreview = app;
+</script>

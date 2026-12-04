@@ -55,3 +55,17 @@ Scoring: combo multiplier x2/x4/x8 at 10/25/50 hits in a row (a miss drops one s
 all 8 musicians in a row and a full combo, and catching happenings (UFO, dino, cows...) by clicking them.
 The crowd only scores once the whole band stands (no farming in the piano loop). A perfect bot run scores ~0.9-1.1 M;
 the leaderboard limits are in `supabase/sam_game_leaderboard_2026-12-03_combos.sql`.
+
+## Level 3: For the People (3D skate, work in progress)
+
+three.js level in `src/game/skate/`: `level.ts` (cues on the half-time beat, track/cable/crowd heights), `sim.ts`
+(deterministic 120 Hz simulation: same inputs = same run, for replays), `bot.ts`, `world.ts` (3D festival), `play.ts`
+(song clock, HUD, camera, day-to-night moods), `skaters.ts` (the 8 big-head skaters), `vibe.ts` (look preview).
+Pages (noindex, not in the menu yet): `/game/skaters/`, `/game/skate-vibe/`, `/game/skate-play/`
+(`?char=sam`, `?autoplay&nosound&rate=2`, `?from=170`).
+
+```sh
+python3 scripts/game/analyse_for_the_people.py song.mp3 public/game/levels/for-the-people.json
+# bot test: must reach the end with 0 bails
+npx rolldown scripts/game/skate_bot_test.ts -o /tmp/skate_test.mjs -p node && node /tmp/skate_test.mjs corentin
+```
