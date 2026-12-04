@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { V, type Level } from './level';
 import { part, roundBox, toon, sphere, capsule } from './toon';
+import { gear } from './instruments';
 
 export const PAL = ['#ffec00', '#fcc400', '#6cbc92', '#ce460a', '#b2cc3c', '#96261b'];
 const TEES = [...PAL, '#2b3a78', '#fdf3e1', '#222222', '#e0607a', '#7a4ab8'];
@@ -15,6 +16,9 @@ export interface World {
   glow: THREE.MeshBasicMaterial[];
   notes: THREE.Object3D[];
   birds: { obj: THREE.Object3D; wings: THREE.Object3D[] }[];
+  gear: THREE.Group[]; // staccato obstacles (pulse on the beat)
+  pickups: THREE.Group[]; // jam pick-ups
+  pickupHalo(): THREE.Object3D;
   crowdHands: THREE.InstancedMesh[];
   /** extra height of the kickers' ramps under the skater (visual only) */
   rampY(x: number): number;
@@ -58,7 +62,7 @@ export function buildWorld(L: Level, scene: THREE.Scene, lite: boolean): World {
   const glow = (color: string, opacity = 1) => { const m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 }); glowMats.push(m); return m; };
   let seed = 11; const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
-  const T = L.T, XL = V * T.launch + 4, xc0 = V * T.cables, xc1 = V * T.crowd, P = L.pipe;
+  const T = L.T, XL = V * T.launch + 4, xc0 = V * T.cables, xcw = V * T.catwalk, xc1 = V * T.crowd, P = L.pipe;
   const XEND = P.x + 70, XSTART = -80;
 
   // ---- sky dome (gradient set per frame by the mood)
@@ -160,24 +164,24 @@ export function buildWorld(L: Level, scene: THREE.Scene, lite: boolean): World {
       const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(len, 0); sh.lineTo(len, h); sh.quadraticCurveTo(len * 0.75, 0.05, 0, 0);
       const geo = new THREE.ExtrudeGeometry(sh, { depth: 3, bevelEnabled: false, curveSegments: 12 }); geo.computeVertexNormals();
       const k = part(geo, c.kind === 'launch' ? '#ce460a' : c.kind === 'mega' ? '#6cbc92' : '#ffec00');
-      k.position.set(x - len, L.trackY(x - len), -1.5); k.rotation.z = Math.atan2(L.trackY(x) - L.trackY(x - len), len); group.add(k);
+      k.position.set(x - len, L.deckY(x - len), -1.5); k.rotation.z = Math.atan2(L.deckY(x) - L.deckY(x - len), len); group.add(k);
       ramps.push({ x0: x - len, x1: x, h });
       if (c.kind === 'launch') {
         const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.6), new THREE.MeshToonMaterial({ map: textTex([['TO THE TOWER!', '#ffec00']], 1024, 280, '#96261b') }));
-        sign.position.set(x - 4, L.trackY(x) + 7.5, -1.6); group.add(sign);
+        sign.position.set(x - 4, L.deckY(x) + 7.5, -1.6); group.add(sign);
       }
     }
     if (c.kind === 'rail' || c.kind === 'rack') {
       const xa = V * (c.t + c.air * 0.5) - 1, xb = V * c.t1! + 0.5, h = c.kind === 'rack' ? 1.1 : 0.6;
       rails.push([xa, xb]);
-      const pts: THREE.Vector3[] = []; for (let xx = xa; xx <= xb; xx += 1) pts.push(new THREE.Vector3(xx, L.trackY(xx) + h, -0.9));
+      const pts: THREE.Vector3[] = []; for (let xx = xa; xx <= xb; xx += 1) pts.push(new THREE.Vector3(xx, L.deckY(xx) + h, -0.9));
       if (c.kind === 'rail') {
         group.add(part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, 0.05, 8), '#ffec00'));
-        for (let xx = xa + 0.5; xx < xb; xx += 3) group.add(part(new THREE.CylinderGeometry(0.035, 0.035, h, 6), '#9aa0a6').translateX(xx).translateY(L.trackY(xx) + h / 2).translateZ(-0.9));
+        for (let xx = xa + 0.5; xx < xb; xx += 3) group.add(part(new THREE.CylinderGeometry(0.035, 0.035, h, 6), '#9aa0a6').translateX(xx).translateY(L.deckY(xx) + h / 2).translateZ(-0.9));
       } else {
         for (let xx = xa; xx < xb; xx += 1.25) {
-          const bar = part(roundBox(1.2, 1.1, 0.16, 0.04), '#c7ccd1'); bar.position.set(xx + 0.6, L.trackY(xx + 0.6) + 0.55, -0.9);
-          bar.rotation.z = Math.atan2(L.trackY(xx + 1.2) - L.trackY(xx), 1.2); group.add(bar);
+          const bar = part(roundBox(1.2, 1.1, 0.16, 0.04), '#c7ccd1'); bar.position.set(xx + 0.6, L.deckY(xx + 0.6) + 0.55, -0.9);
+          bar.rotation.z = Math.atan2(L.deckY(xx + 1.2) - L.deckY(xx), 1.2); group.add(bar);
         }
       }
     }
@@ -187,25 +191,19 @@ export function buildWorld(L: Level, scene: THREE.Scene, lite: boolean): World {
 
   // ---- obstacles
   const birds: World['birds'] = [];
+  const gearList: THREE.Group[] = []; let gearN = 0;
   for (const c of L.cues) {
     if (c.x === undefined || c.kind === 'gap') continue;
     const x = c.x;
-    if (c.kind === 'crate') {
-      const g = new THREE.Group(); g.position.set(x, L.trackY(x), 0); g.rotation.z = Math.atan2(L.trackY(x + 1) - L.trackY(x - 1), 2); group.add(g);
+    if (c.kind === 'hop') {
+      const g = gear(c.h!, gearN++); g.position.set(x, L.deckY(x, c.t + c.air / 2), 0); g.rotation.z = Math.atan2(L.deckY(x + 1) - L.deckY(x - 1), 2); group.add(g); gearList.push(g);
+    } else if (c.kind === 'crate') {
+      const g = new THREE.Group(); g.position.set(x, L.deckY(x), 0); g.rotation.z = Math.atan2(L.deckY(x + 1) - L.deckY(x - 1), 2); group.add(g);
       const col = PAL[(Math.round(x) % 3) + 2];
       g.add(part(roundBox(0.7, 0.4, 0.5, 0.05), col).translateY(0.2)); g.add(part(roundBox(0.7, 0.4, 0.5, 0.05), col).translateY(0.6).rotateY(0.2));
       for (let i = 0; i < 6; i++) g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8), toon('#6b3a1a')).translateX(-0.2 + (i % 3) * 0.2).translateY(0.85).translateZ(i < 3 ? -0.1 : 0.1));
-    } else if (c.kind === 'hop') {
-      // a wobbly tower of festival beer cups (low: a quick stab hop clears it)
-      const g = new THREE.Group(); g.position.set(x, L.trackY(x), 0); group.add(g);
-      const rows = c.h! < 0.3 ? [3, 2] : [4, 3, 2, 1], cupH = c.h! / rows.length;
-      rows.forEach((n, r) => { for (let k = 0; k < n; k++) {
-        const cup = part(new THREE.CylinderGeometry(0.075, 0.055, cupH * 0.95, 10), r % 2 ? '#fcc400' : '#ffec00', false);
-        cup.position.set(0, cupH * (r + 0.5), (k - (n - 1) / 2) * 0.16); g.add(cup);
-        const foam = part(new THREE.CylinderGeometry(0.072, 0.072, 0.025, 10), '#fdf3e1', false); foam.position.set(0, cupH * (r + 1) - 0.01, (k - (n - 1) / 2) * 0.16); g.add(foam);
-      } });
     } else if (c.kind === 'barrier') {
-      const g = new THREE.Group(); g.position.set(x, L.trackY(x), 0); group.add(g);
+      const g = new THREE.Group(); g.position.set(x, L.deckY(x), 0); group.add(g);
       g.add(part(roundBox(0.25, 1.1, 3, 0.05), '#c7ccd1').translateY(0.55));
       g.add(part(roundBox(0.28, 0.25, 3.05, 0.05), '#ffec00').translateY(1.0));
       g.add(new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.4), new THREE.MeshToonMaterial({ map: textTex([['CREW ONLY', '#ffec00']], 512, 100, '#96261b') })).translateY(0.55).translateZ(0).rotateY(Math.PI / 2).translateZ(0.13));
@@ -351,9 +349,41 @@ export function buildWorld(L: Level, scene: THREE.Scene, lite: boolean): World {
     for (let i = 0; i < 4; i++) pt.add(new THREE.Mesh(sphere(0.22, 10), glow(PAL[i % 6])).translateY(h + 2.2).translateZ(-0.75 + i * 0.5));
   }
   for (const dz of [-0.55, 0, 0.55]) {
-    const pts: THREE.Vector3[] = []; for (let x = xc0 - 2; x <= xc1 + 3; x += 1) pts.push(new THREE.Vector3(x, L.cableY(x) - 0.04, dz));
+    const pts: THREE.Vector3[] = []; for (let x = xc0 - 2; x <= xcw + 3; x += 1) pts.push(new THREE.Vector3(x, L.cableY(x) - 0.04, dz));
     group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length, 0.045, 5), toon('#1d1d22')));
   }
+
+  // ---- the catwalk: from the delay tower over the crowd to the front of the stage
+  {
+    const Wc = 2.6, pos: number[] = [], idx: number[] = [], sk: number[] = [];
+    let k = 0;
+    for (let x = xcw - 1; x <= xc1 + 1; x += 0.5, k++) {
+      const y = L.catY(Math.min(Math.max(x, xcw), xc1));
+      pos.push(x, y, -Wc / 2, x, y, Wc / 2); sk.push(x, y, Wc / 2, x, y - 0.5, Wc / 2);
+      if (k > 0) { const p = (k - 1) * 2, q = k * 2; idx.push(p, p + 1, q, q, p + 1, q + 1); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    group.add(new THREE.Mesh(g, toon('#e6d8bb')));
+    const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(sk, 3)); gs.setIndex(idx); gs.computeVertexNormals();
+    group.add(new THREE.Mesh(gs, toon('#6a2f86')));
+    for (let x = xcw + 2; x < xc1; x += 4) {
+      const top = L.catY(x) - 0.4, bot = yAt(x);
+      for (const z of [-1.1, 1.1]) group.add(part(new THREE.CylinderGeometry(0.06, 0.06, top - bot, 5), '#8f959c', false).translateX(x).translateY((top + bot) / 2).translateZ(z));
+      group.add(new THREE.Mesh(sphere(0.1, 6), glow(PAL[Math.round(x / 4) % 6])).translateX(x).translateY(L.catY(x) + 0.05).translateZ(1.35));
+    }
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.6), new THREE.MeshToonMaterial({ map: textTex([['CATWALK TO THE STAGE', '#ffec00']], 1024, 230, '#6a2f86') }));
+    sign.position.set(xcw + 8, L.catY(xcw + 8) + 5.5, -1.6); group.add(sign);
+    for (const z of [-1.6, 1.6]) group.add(part(new THREE.CylinderGeometry(0.1, 0.1, 5.5, 6), '#26262b').translateX(xcw + 8).translateY(L.catY(xcw + 8) + 2.75).translateZ(z * 1.2));
+  }
+
+  // ---- jam pick-ups: filled with the player's instrument by play.ts
+  const pickups = L.pickups.map((p) => { const g = new THREE.Group(); g.position.set(p.x, p.y, 0); group.add(g); return g; });
+  const pickupHalo = () => {
+    const h = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.07, 8, 32), glow('#ffec00')); h.add(ring);
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; h.add(new THREE.Mesh(sphere(0.09, 8), glow(PAL[i % 6])).translateX(Math.cos(a) * 1.25).translateY(Math.sin(a) * 1.25)); }
+    return h;
+  };
 
   // ---- main stage with the half-pipe, LED wall, speakers, the band
   const stage = new THREE.Group(); stage.position.set(P.x, 0, 0); group.add(stage);
@@ -400,5 +430,5 @@ export function buildWorld(L: Level, scene: THREE.Scene, lite: boolean): World {
   const fireworks = new THREE.Points(fwg, new THREE.PointsMaterial({ size: 0.35, vertexColors: true, transparent: true, opacity: 0, depthWrite: false }));
   fireworks.frustumCulled = false; group.add(fireworks);
 
-  return { group, sky, night, glow: glowMats, notes, birds, crowdHands, rampY, railZ, fireworks, band };
+  return { group, sky, night, glow: glowMats, notes, birds, crowdHands, rampY, railZ, fireworks, band, gear: gearList, pickups, pickupHalo };
 }

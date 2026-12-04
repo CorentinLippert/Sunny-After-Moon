@@ -1,7 +1,8 @@
 // Level 3 "For the People": the playable skate level (three.js). Song clock -> fixed-step simulation -> 3D + HUD.
 import * as THREE from 'three';
 import { buildLevel, V, type Level, type SongMap } from './level';
-import { createSim, STEP, MAX_MULT, TRICK, SIGNATURE, type Key, type Sim } from './sim';
+import { createSim, STEP, MAX_MULT, SIGNATURE, MOVES, DIRS, INSTRUMENT, INSTRUMENT_NAME, moveDef, type Key, type Sim, type Btn, type Dir, type Move } from './sim';
+import { instrument } from './instruments';
 import { botKeys } from './bot';
 import { buildWorld, type World } from './world';
 import { SKATERS, createSkater, type Skater, type Trick } from './skaters';
@@ -9,14 +10,19 @@ import { MOODS } from './vibe';
 
 export interface SkateOpts { musician?: string; autoplay?: boolean; rate?: number; from?: number; nosound?: boolean; onEnd?: (s: Sim) => void }
 
-const KEYMAP: Record<string, Key> = {
-  Space: 'jump', KeyJ: 'jump',
-  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-  ArrowDown: 'down', KeyS: 'down', ArrowUp: 'up', KeyW: 'up',
-  KeyE: 'special', ShiftLeft: 'special', ShiftRight: 'special', KeyK: 'special',
-  KeyQ: 'hype', Enter: 'hype', KeyH: 'hype',
+// four buttons in a diamond like a PlayStation pad (I △ / J □ / L ○ / K ✕), directions on WASD or the arrows
+type Btn4 = 'jump' | Btn;
+const BTNMAP: Record<string, Btn4> = {
+  Space: 'jump', KeyK: 'jump', KeyX: 'jump',
+  KeyJ: 'flip', KeyZ: 'flip',
+  KeyL: 'grab', KeyC: 'grab',
+  KeyI: 'spec', KeyV: 'spec', KeyE: 'spec',
 };
-const MOOD_T = [0, 92, 178, 232];
+const DIRMAP: Record<string, Exclude<Dir, ''>> = {
+  ArrowLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyD: 'R', ArrowUp: 'U', KeyW: 'U', ArrowDown: 'D', KeyS: 'D',
+};
+const DIR_ARROW: Record<string, string> = { '': '—', L: '←', R: '→', U: '↑', D: '↓' };
+const MOOD_T = [0, 90, 141, 230];
 
 export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
   const map: SongMap = await (await fetch('/game/levels/for-the-people.json')).json();
@@ -35,18 +41,20 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
       <div class="sk-lane"><canvas width="360" height="44"></canvas></div>
       <div class="sk-hype"><i></i><span>FOR THE PEOPLE</span></div>
       <div class="sk-legend">
-        <div class="lg-row" data-k="jump"><kbd>SPACE</kbd><span>Jump, on the beat</span></div>
-        <div class="lg-title">In the air</div>
-        <div class="lg-row" data-k="left"><kbd>←</kbd><span>Kickflip</span></div>
-        <div class="lg-row" data-k="right"><kbd>→</kbd><span>360 Shove-it</span></div>
-        <div class="lg-row" data-k="down"><kbd>↓</kbd><span>Grab (hold)</span></div>
-        <div class="lg-row" data-k="up"><kbd>↑</kbd><span>Back/Frontflip (big air)</span></div>
-        <div class="lg-row" data-k="special"><kbd>E</kbd><span class="sig-name">Signature</span></div>
-        <div class="lg-row" data-k="hype"><kbd>Q</kbd><span>FOR THE PEOPLE ×2</span></div>
+        <div class="lg-row" data-b="jump"><i class="ps px">✕</i><kbd>K</kbd><span>Jump, on the beat</span></div>
+        <div class="lg-title">In the air: hold <b class="lg-dirs"><u data-d="L">←</u><u data-d="U">↑</u><u data-d="R">→</u><u data-d="D">↓</u></b> for other tricks</div>
+        <div class="lg-row" data-b="flip"><i class="ps psq">□</i><kbd>J</kbd><span class="lg-name">Kickflip</span></div>
+        <div class="lg-row" data-b="grab"><i class="ps pci">○</i><kbd>L</kbd><span class="lg-name">Indy Grab</span></div>
+        <div class="lg-row" data-b="spec"><i class="ps ptr">△</i><kbd>I</kbd><span class="lg-name">Signature</span></div>
       </div>
       <div class="sk-touch">
-        <div class="sk-tl"><button data-k="left">←<small>Kickflip</small></button><button data-k="up">↑<small>Flip</small></button><button data-k="right">→<small>Shove-it</small></button><button data-k="down">↓<small>Grab</small></button><button data-k="special">★<small class="sig-name">Special</small></button><button data-k="hype">⚡<small>Mode</small></button></div>
-        <button class="sk-jump" data-k="jump">JUMP</button>
+        <div class="sk-pad"><i></i><span>←↑→↓<br>hold</span></div>
+        <div class="sk-btns">
+          <button data-b="spec" class="ptr">△<small class="lg-name">Special</small></button>
+          <button data-b="flip" class="psq">□<small class="lg-name">Flip</small></button>
+          <button data-b="grab" class="pci">○<small class="lg-name">Grab</small></button>
+          <button data-b="jump" class="px">✕<small>Jump</small></button>
+        </div>
       </div>
     </div>
     <div class="sk-start">
@@ -55,12 +63,11 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
       <div class="sk-pick"></div>
       <button class="sk-go">START</button>
       <div class="sk-keys">
-        <div><kbd>SPACE</kbd> or tap: jump, on the beat</div>
-        <div><b>In the air</b> (finish the trick before you land, or you bail!)</div>
-        <div><kbd>←</kbd> Kickflip <kbd>→</kbd> 360 Shove-it <kbd>↓</kbd> Grab (hold)</div>
-        <div><kbd>↑</kbd> Backflip / Frontflip: only in big airs (kickers) <kbd>E</kbd> <span class="sig-name">signature trick</span>: big airs</div>
-        <div><kbd>Q</kbd> when the meter is full: FOR THE PEOPLE mode, points ×2</div>
-        <div>The keys light up green when the trick still fits before landing.</div>
+        <div class="touch-only">Phone: <b>tap anywhere or <i class="ps px">✕</i> to jump, on the beat</b>. In the air tap <i class="ps psq">□</i> flip, <i class="ps pci">○</i> grab (hold), <i class="ps ptr">△</i> special, while your left thumb holds a direction on the pad for other tricks.</div>
+        <div class="kb-only"><i class="ps px">✕</i> <kbd>K</kbd> or <kbd>SPACE</kbd>: <b>jump, on the beat</b></div>
+        <div class="kb-only">In the air: <i class="ps psq">□</i> <kbd>J</kbd> flip trick, <i class="ps pci">○</i> <kbd>L</kbd> grab trick (hold), <i class="ps ptr">△</i> <kbd>I</kbd> special. Hold a direction (<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows) for other tricks.</div>
+        <table class="sk-cat"><thead><tr><th></th><th>—</th><th>←</th><th>→</th><th>↑</th><th>↓</th></tr></thead><tbody></tbody></table>
+        <div>Finish the trick before you land (or it gets sloppy, or you bail). Grab your <b class="inst-name">instrument</b> in the air and jam for 8 beats: points on every beat! <i class="ps ptr">△</i> on the ground when the meter is full: FOR THE PEOPLE mode, points ×2. A PlayStation / Xbox pad works too.</div>
       </div>
     </div>
     <div class="sk-end" hidden></div>`;
@@ -71,7 +78,11 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
   const lane = ($('.sk-lane canvas') as HTMLCanvasElement).getContext('2d')!;
 
   let musician = opts.musician && SKATERS.some((s) => s.id === opts.musician) ? opts.musician : 'corentin';
-  const setSig = () => host.querySelectorAll('.sig-name').forEach((el) => (el.textContent = (el.closest('.sk-touch') ? '' : '') + SIGNATURE[musician].name));
+  const setSig = () => {
+    host.querySelectorAll('.inst-name').forEach((el) => (el.textContent = INSTRUMENT_NAME[INSTRUMENT[musician]]));
+    const rows = (['flip', 'grab', 'spec'] as Btn[]).map((b) => `<tr><th><i class="ps ${b === 'flip' ? 'psq' : b === 'grab' ? 'pci' : 'ptr'}">${b === 'flip' ? '□' : b === 'grab' ? '○' : '△'}</i></th>${DIRS.map((d) => { const m = moveDef(`${b}${d}` as Move, musician); return `<td>${m.name}<small>${m.pts}${m.hold ? '+' : ''}</small></td>`; }).join('')}</tr>`);
+    $('.sk-cat tbody').innerHTML = rows.join('');
+  };
   const pick = $('.sk-pick');
   for (const d of SKATERS) {
     const b = document.createElement('button'); b.textContent = d.name; b.dataset.id = d.id;
@@ -81,7 +92,8 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
   }
 
   setSig();
-  const legendRows = [...host.querySelectorAll<HTMLElement>('.sk-legend .lg-row, .sk-touch [data-k]')];
+  const legendRows = [...host.querySelectorAll<HTMLElement>('.sk-legend .lg-row, .sk-touch [data-b]')];
+  const dirMarks = [...host.querySelectorAll<HTMLElement>('.lg-dirs u')];
   const flash = new Map<string, number>();
   // ---- three.js
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, preserveDrawingBuffer: !!opts.autoplay });
@@ -126,25 +138,72 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     if (a !== lastA) { lastA = a; lastAPerf = performance.now(); return a; }
     return audio.paused ? a : a + (performance.now() - lastAPerf) / 1000;
   };
-  const press = (k: Key) => { if (running) { queue.push({ k, t: songTime() }); flash.set(k, performance.now()); } };
+  const press = (k: Key) => { if (running) { queue.push({ k, t: songTime() }); } };
+  // direction: the last one pressed that is still held (keyboard, touch pad, gamepad)
+  const held: Exclude<Dir, ''>[] = [];
+  let padDir: Dir = '', gpDir: Dir = '';
+  const curDir = (): Dir => padDir || gpDir || held[held.length - 1] || '';
+  const button = (b: Btn4, down: boolean) => {
+    if (down) flash.set(b, performance.now());
+    if (b === 'jump') { if (down) press('jump'); return; }
+    if (down) press(`${b}${curDir()}` as Key);
+    else if (b === 'grab') press('grabUp');
+  };
   const onKey = (e: KeyboardEvent, down: boolean) => {
-    const k = KEYMAP[e.code]; if (!k) return;
+    const d = DIRMAP[e.code];
+    if (d) {
+      if (running) e.preventDefault();
+      const i = held.indexOf(d); if (i >= 0) held.splice(i, 1);
+      if (down) held.push(d);
+      return;
+    }
+    const b = BTNMAP[e.code]; if (!b) return;
     if (running) e.preventDefault();
     if (e.repeat) return;
-    if (down) press(k); else if (k === 'down') press('downUp');
+    button(b, down);
   };
   const kd = (e: KeyboardEvent) => onKey(e, true), ku = (e: KeyboardEvent) => onKey(e, false);
   addEventListener('keydown', kd); addEventListener('keyup', ku);
-  host.querySelectorAll<HTMLButtonElement>('.sk-touch [data-k]').forEach((b) => {
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); press(b.dataset.k as Key); });
-    if (b.dataset.k === 'down') b.addEventListener('pointerup', () => press('downUp'));
+  addEventListener('blur', () => (held.length = 0));
+  // touch: a thumb pad for the direction (slide around it), four buttons in a diamond
+  host.querySelectorAll<HTMLButtonElement>('.sk-touch [data-b]').forEach((el) => {
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); button(el.dataset.b as Btn4, true); });
+    el.addEventListener('pointerup', (e) => { e.preventDefault(); button(el.dataset.b as Btn4, false); });
+    el.addEventListener('pointercancel', () => button(el.dataset.b as Btn4, false));
   });
-  canvas.addEventListener('pointerdown', () => press('jump'));
+  {
+    const padEl = $('.sk-pad'), knob = $('.sk-pad i');
+    let padId = -1;
+    const padMove = (e: PointerEvent) => {
+      const r = padEl.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const len = Math.hypot(dx, dy), max = r.width * 0.32;
+      padDir = len < r.width * 0.14 ? '' : Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'L' : 'R') : dy < 0 ? 'U' : 'D';
+      const k = Math.min(1, max / Math.max(len, 1e-6));
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+    };
+    padEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); padId = e.pointerId; padEl.setPointerCapture(e.pointerId); padMove(e); });
+    padEl.addEventListener('pointermove', (e) => { if (e.pointerId === padId) padMove(e); });
+    const padUp = (e: PointerEvent) => { if (e.pointerId !== padId) return; padId = -1; padDir = ''; knob.style.transform = ''; };
+    padEl.addEventListener('pointerup', padUp); padEl.addEventListener('pointercancel', padUp);
+  }
+  canvas.addEventListener('pointerdown', () => { flash.set('jump', performance.now()); press('jump'); });
+  // gamepad (PlayStation / Xbox layout): ✕/A jump, □/X flip, ○/B grab, △/Y special; d-pad or left stick
+  const gpPrev: boolean[] = [];
+  function pollPad() {
+    const gp = navigator.getGamepads?.().find((g) => g && g.connected); if (!gp) return;
+    const bt = (i: number) => !!gp.buttons[i]?.pressed;
+    const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
+    gpDir = bt(14) ? 'L' : bt(15) ? 'R' : bt(12) ? 'U' : bt(13) ? 'D' : Math.hypot(ax, ay) < 0.5 ? '' : Math.abs(ax) > Math.abs(ay) ? (ax < 0 ? 'L' : 'R') : ay < 0 ? 'U' : 'D';
+    ([[0, 'jump'], [2, 'flip'], [1, 'grab'], [3, 'spec']] as [number, Btn4][]).forEach(([i, b]) => {
+      const now = bt(i); if (now !== !!gpPrev[i]) button(b, now); gpPrev[i] = now;
+    });
+  }
 
   function start() {
     scene.remove(player.root);
     player = createSkater(SKATERS.find((d) => d.id === musician)!); scene.add(player.root);
     placeBand();
+    W.pickups.forEach((p) => { p.clear(); const ins = instrument(INSTRUMENT[musician], SKATERS.find((d) => d.id === musician)!.deck); ins.scale.setScalar(1.8); p.add(ins); p.add(W.pickupHalo()); });
     sim = createSim(L, musician); evIdx = 0; queue.length = 0; inputs.length = 0; stepN = 0; ended = false;
     popsEl.innerHTML = '';
     W.notes.forEach((n) => (n.visible = true));
@@ -167,16 +226,19 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     setTimeout(() => d.remove(), life);
     while (popsEl.children.length > 6) popsEl.firstChild!.remove();
   };
-  const HINTS: [number, number, string][] = [
+  const instName = () => INSTRUMENT_NAME[INSTRUMENT[musician]];
+  const HINTS: [number, number, string | (() => string)][] = [
     [1, 9, 'Get ready: it starts on the beat…'],
-    [9.5, 20, 'SPACE / tap: jump over the crates ON THE BEAT'],
-    [20.5, 32, 'Kickers! In the air: ← kickflip  → shove-it  ↓ grab  ↑ flip  E signature'],
-    [32, 42, 'Land the trick before you touch down, or you bail!'],
-    [44, 52, 'Staccato! Hop the beer cups on every stab, some sit on the half-beat (pink dots)'],
+    [9.5, 20, '✕ (K / SPACE / tap): jump over the crates ON THE BEAT'],
+    [20.5, 26.5, 'Kickers! In the air: □ flip  ○ grab  △ special. Hold a direction for other tricks'],
+    [26.5, 30, () => `Grab your ${instName()} up there: JAM for 8 beats!`],
+    [32, 42, 'Finish the trick before you land, or you bail!'],
+    [44, 52, 'Staccato! Hop the band gear on every stab, some on the half-beat (pink dots)'],
     [60, 66, 'Jump onto the rails and barriers to grind'],
-    [88.5, 96, 'Chorus: big airs! Flips fit in the big ones'],
+    [88.5, 96, 'Chorus: big airs! ↑□ frontflip, ↓□ backflip fit in the big ones'],
     [L.T.launch - 3, L.T.launch + 0.5, 'Hold on: TO THE TOWER!'],
-    [L.T.cables, L.T.cables + 6, 'Grind the cables over the crowd! Jump the seagulls'],
+    [L.T.cables, L.T.cables + 6, 'SAX SOLO! Grind the cables over the crowd, jump the seagulls'],
+    [L.T.catwalk, L.T.catwalk + 5, 'Down the catwalk to the stage!'],
     [L.T.crowd, L.T.crowd + 5, 'Wheels off: CROWDSURF! Mind the security'],
     [L.T.pipe, L.T.pipe + 6, 'Half-pipe! Jump at the top of each wall ON THE BEAT'],
   ];
@@ -184,11 +246,12 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
   function handleEvents() {
     for (; evIdx < sim.events.length; evIdx++) {
       const e = sim.events[evIdx];
-      if (e.type === 'judge') pop(e.text, e.text === 'PERFECT' ? 'perfect' : 'good', 700);
+      if (e.type === 'judge') pop(e.text, e.text === 'PERFECT' ? 'perfect' : e.text === 'SLOPPY' ? 'lost' : 'good', 700);
       else if (e.type === 'bank' && e.value) pop(`+${fmt(e.value)}`, 'bank', 1500);
       else if (e.type === 'bail') pop(e.text, 'bail', 1300);
       else if (e.type === 'lost') pop(`Combo lost (${fmt(e.value ?? 0)})`, 'lost', 1300);
       else if (e.type === 'launch' || e.type === 'hype' || e.type === 'wheels') pop(e.text, 'big', 2200);
+      else if (e.type === 'jam') pop(e.text, e.value ? 'jam' : 'big', e.value ? 700 : 2200);
       else if (e.type === 'bank' && !e.value) pop(e.text, 'big', 4000);
     }
   }
@@ -268,6 +331,7 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     let tr: Trick | null = null, k = 0;
     if (s.mode === 'end') { tr = 'airguitar'; k = 0.2 + ((t * 0.6) % 0.6); }
     else if (s.mode === 'bail') { tr = 'bail'; k = Math.min(0.95, 0.08 + (t - s.bailT) / (2 * B) * 0.85); }
+    else if (!s.trick && t < s.jamUntil && s.mode !== 'pipe') { tr = 'jam'; k = 0.5; }
     else if (s.trick) { tr = s.trick.def.anim as Trick; const p = Math.min(1, (t - s.trick.t0) / s.trick.dur); k = s.trick.def.anim === 'grab' && s.grabbing ? 0.2 + Math.min(0.3, p * 0.3) : 0.12 + 0.76 * p; }
     else if (s.mode === 'air' || (s.mode === 'pipe' && s.airA > 0 && t - s.airT0 < s.airA)) { tr = 'ollie'; k = 0.15 + 0.7 * Math.min(1, s.airA ? (t - s.airT0) / s.airA : 0.5); }
     else if (s.mode === 'grind') { tr = 'grind'; k = 0.5; }
@@ -308,25 +372,36 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     placeCamera(t, dt);
     // notes, birds, band, fireworks
     W.notes.forEach((n, i) => { n.visible = !sim.taken.has(i); n.rotation.y = t * 3 + i; });
+    {
+      const beatK = Math.max(0, 1 - Math.abs(L.nearestBeat(t).d) / 0.12);
+      W.pickups.forEach((p, i) => { p.visible = !sim.pickups.has(i); p.rotation.y = t * 2.5; p.scale.setScalar(1 + 0.15 * beatK); });
+      for (const g of W.gear) { g.scale.y = 1 + 0.08 * beatK; const r = g.getObjectByName('ring') as THREE.Mesh; if (r) (r.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.6 * beatK; }
+    }
     W.birds.forEach((b, i) => b.wings.forEach((wg, j) => (wg.rotation.x = (j ? 1 : -1) * Math.sin(t * 14 + i) * 0.7)));
     band.forEach((b, i) => b.pose(i % 2 ? 'airguitar' : null, 0.2 + ((t * 0.7 + i * 0.13) % 0.6), t));
     if (fwT > 0) fireworks(t - fwT);
-    // HUD: which tricks still fit before landing
+    // HUD: the trick each button gives with the direction held now, green when it still fits before landing
+    pollPad();
     {
       const inAir = sim.mode === 'air' || (sim.mode === 'pipe' && sim.airA > 0 && t - sim.airT0 < sim.airA);
       const left = inAir ? sim.airT0 + sim.airA - t : 0;
-      const fits: Record<string, boolean> = {
-        jump: sim.mode === 'ride' || sim.mode === 'grind' || (sim.mode === 'pipe' && !inAir),
-        left: inAir && !sim.trick && left > TRICK.left.beats * L.B, right: inAir && !sim.trick && left > TRICK.right.beats * L.B,
-        down: inAir && !sim.trick && left > 0.25 * L.B, up: inAir && !sim.trick && left > TRICK.up.beats * L.B,
-        special: inAir && !sim.trick && left > SIGNATURE[musician].beats * L.B, hype: sim.hype >= 1,
-      };
+      const dir = curDir();
       const nowP = performance.now();
       for (const r of legendRows) {
-        const k = r.dataset.k!;
-        r.classList.toggle('fit', !!fits[k]);
-        r.classList.toggle('hit', nowP - (flash.get(k) ?? -1e9) < 180);
+        const b = r.dataset.b as Btn4;
+        let fit: boolean;
+        if (b === 'jump') fit = sim.mode === 'ride' || sim.mode === 'grind' || (sim.mode === 'pipe' && !inAir);
+        else {
+          const def = moveDef(`${b}${dir}` as Move, musician);
+          fit = inAir && !sim.trick && left > (def.hold ? 0.25 : def.beats) * L.B;
+          if (b === 'spec' && !inAir && sim.hype >= 1 && sim.t >= sim.hypeUntil) fit = true;
+          const name = b === 'spec' && !inAir && sim.hype >= 1 ? 'FOR THE PEOPLE ×2' : def.name;
+          const nameEl = r.querySelector('.lg-name'); if (nameEl && nameEl.textContent !== name) nameEl.textContent = name;
+        }
+        r.classList.toggle('fit', fit);
+        r.classList.toggle('hit', nowP - (flash.get(b) ?? -1e9) < 180);
       }
+      for (const u of dirMarks) u.classList.toggle('on', u.dataset.d === dir);
     }
     scoreEl.textContent = fmt(sim.score);
     progEl.style.width = `${Math.min(100, (t / L.T.end) * 100)}%`;
@@ -335,7 +410,7 @@ export async function startSkate(host: HTMLElement, opts: SkateOpts = {}) {
     multEl.textContent = sim.t < sim.hypeUntil ? 'FOR THE PEOPLE ×2' : '';
     hypeEl.style.width = `${sim.hype * 100}%`; hypeBox.classList.toggle('full', sim.hype >= 1); hypeBox.classList.toggle('on', sim.t < sim.hypeUntil);
     const hint = HINTS.find(([a, b]) => t >= a && t < b);
-    hintEl.textContent = running && hint ? hint[2] : ''; hintEl.classList.toggle('show', !!(running && hint));
+    hintEl.textContent = running && hint ? (typeof hint[2] === 'function' ? hint[2]() : hint[2]) : ''; hintEl.classList.toggle('show', !!(running && hint));
     if (running) drawLane(t);
     renderer.render(scene, camera);
   });

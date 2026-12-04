@@ -20,3 +20,4 @@ for (const b of bails.slice(0, 15)) console.log('  bail at', b.t.toFixed(2), b.t
 const tricks: Record<string, number> = {};
 s.events.filter((e) => e.type === 'trick').forEach((e) => (tricks[e.text] = (tricks[e.text] ?? 0) + 1));
 console.log(tricks);
+console.log('pick-ups', L.pickups.map((p) => p.t.toFixed(1)).join(' '), 'taken', s.pickups.size, 'jam events', s.events.filter((e) => e.type === 'jam').length);

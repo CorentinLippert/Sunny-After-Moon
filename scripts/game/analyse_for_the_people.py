@@ -51,8 +51,9 @@ allv = np.array(ON + OFF); lo, hi = np.percentile(allv, 10), np.percentile(allv,
 ON = np.clip((np.array(ON) - lo) / (hi - lo), 0, 1); OFF = np.clip((np.array(OFF) - lo) / (hi - lo), 0, 1)
 
 SECTIONS = [  # (start s, kind) from the analysis + listening (thread notes 2026-12-03/04)
+    # 2026-12-04: the sax solo (Demucs 'other' stem loud, no vocals) runs 2:20.7-2:54.6 -> tower launch 5 beats before, cables during the solo
     (0.0, 'intro'), (9.6, 'build'), (20.8, 'drive'), (43.1, 'verse'), (88.9, 'chorus'), (113.8, 'verse'),
-    (136.2, 'break'), (151.1, 'chorus'), (172.5, 'launch'), (176.0, 'cables'), (229.6, 'crowdsurf'),
+    (136.2, 'break'), (137.2, 'launch'), (140.7, 'cables'), (174.5, 'catwalk'), (229.6, 'crowdsurf'),
     (255.4, 'halfpipe'), (305.0, 'end'),
 ]
 json.dump({

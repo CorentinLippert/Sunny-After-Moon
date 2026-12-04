@@ -2,6 +2,7 @@
 // Board points along x (direction of travel), the rider stands sideways on it and faces +z (the camera).
 import * as THREE from 'three';
 import { part, sphere, capsule, at, roundBox, INK } from './toon';
+import { instrument, INSTRUMENT } from './instruments';
 
 type Hair = 'dreads' | 'quiff' | 'wavy' | 'mohawk' | 'bigcurls' | 'short' | 'longcurls' | 'curlyshort';
 type Beard = 'full' | 'short' | 'chin' | 'goatee' | 'stubble' | 'light';
@@ -28,12 +29,12 @@ export const SKATERS: SkaterDef[] = [
 
 export const TRICKS = [
   'ollie', 'kickflip', 'shuvit', 'spin', 'grab', 'manual', 'grind', 'backflip', 'frontflip',
-  'superman', 'helicopter', 'handplant', 'hattrick', 'airguitar', 'bail', 'surf',
+  'superman', 'helicopter', 'handplant', 'hattrick', 'airguitar', 'bail', 'surf', 'jam',
 ] as const;
 export type Trick = (typeof TRICKS)[number];
 export const DUR: Record<Trick, number> = {
   ollie: 0.8, kickflip: 0.95, shuvit: 0.95, spin: 1.15, grab: 1.25, manual: 1.6, grind: 2.2, backflip: 1.35, frontflip: 1.35,
-  superman: 1.5, helicopter: 1.8, handplant: 2.0, hattrick: 1.7, airguitar: 1.8, bail: 2.8, surf: 4.4,
+  superman: 1.5, helicopter: 1.8, handplant: 2.0, hattrick: 1.7, airguitar: 1.8, bail: 2.8, surf: 4.4, jam: 2.8,
 };
 
 // Band logo for the shirts, loaded once.
@@ -246,6 +247,10 @@ export function createSkater(d: SkaterDef): Skater {
   const eyes = buildFace(d, head);
   buildHair(d, head);
 
+  // the musician's own instrument, shown while jamming (pick-up)
+  const ikind = INSTRUMENT[d.id] ?? 'guitar';
+  const inst = instrument(ikind, d.deck); upper.add(inst); inst.visible = false;
+
   const SH = [new THREE.Vector3(-0.2, 0.84, 0), new THREE.Vector3(0.2, 0.84, 0)];
   const arms = [0, 1].map((i) => {
     const sleeve = at(part(sphere(0.085, 12), d.tee), SH[i].x * 1.05, SH[i].y, 0); upper.add(sleeve);
@@ -292,6 +297,7 @@ export function createSkater(d: SkaterDef): Skater {
     const hands = [new THREE.Vector3(-0.5, 0.66 + 0.05 * b, 0.08), new THREE.Vector3(0.5, 0.66 - 0.05 * b, 0.08)];
     let boardRot = new THREE.Euler(0, 0, 0), boardOff = new THREE.Vector3(0, 0.12, 0);
     let riderRot = new THREE.Euler(0, 0, 0), riderOff = new THREE.Vector3(0, BOARD_TOP, 0);
+    let jamOn = false;
     let wheelOut = 0, crowdUp = 0, headSpin = 0, flipX = 0, flipZ = 0, railUp = 0, grinding = false, headBang = 0;
 
     let k = trick ? (now - t0) / DUR[trick] : 1;
@@ -404,6 +410,36 @@ export function createSkater(d: SkaterDef): Skater {
         hands[0].set(-0.32, 1.25 * up + 0.7 * (1 - up), 0.1); hands[1].set(0.32, 1.25 * up + 0.7 * (1 - up), 0.1);
         break;
       }
+      case 'jam': {
+        // playing the real instrument while riding, grooving on the beat
+        const groove = Math.sin((now / BEAT) * Math.PI * 2);
+        headBang = 0.25 * Math.max(0, groove);
+        crouch = 0.15 + 0.1 * Math.abs(groove);
+        lean = -0.05;
+        jamOn = true;
+        const fast = Math.sin(now * 30);
+        if (ikind === 'guitar' || ikind === 'bass') {
+          inst.position.set(0.02, 0.62, 0.2); inst.rotation.set(0, 0, 0.45);
+          hands[1].set(0.32, 0.86, 0.24); hands[0].set(-0.06, 0.58 + 0.06 * fast, 0.3);
+        } else if (ikind === 'keytar') {
+          inst.position.set(0.0, 0.62, 0.22); inst.rotation.set(0.9, 0, 0.3);
+          hands[1].set(0.3, 0.76, 0.24); hands[0].set(-0.12 + 0.08 * Math.sin(now * 9), 0.6, 0.32);
+        } else if (ikind === 'sax') {
+          inst.position.set(0.06, 0.72, 0.24); inst.rotation.set(0, 0, 0.15);
+          hands[0].set(-0.02, 0.84, 0.3); hands[1].set(0.05, 0.6, 0.3);
+          headBang = 0.15 * groove;
+        } else if (ikind === 'mic') {
+          inst.position.set(0.05, 1.05, 0.26); inst.rotation.set(0, 0, 1.9);
+          hands[1].set(0.1, 0.98, 0.28); hands[0].set(-0.5, 1.15 + 0.1 * groove, 0.1);
+        } else if (ikind === 'snare') {
+          inst.position.set(0, 0.42, 0.32); inst.rotation.set(0.3, 0, 0);
+          hands[0].set(-0.1, 0.62 + 0.1 * Math.max(0, fast), 0.34); hands[1].set(0.1, 0.62 + 0.1 * Math.max(0, -fast), 0.34);
+        } else {
+          inst.position.set(0, 0.46, 0.28); inst.rotation.set(0.25, 0, 0);
+          hands[0].set(-0.1, 0.78 + 0.08 * Math.max(0, fast), 0.3); hands[1].set(0.1, 0.78 + 0.08 * Math.max(0, -fast), 0.3);
+        }
+        break;
+      }
       case 'airguitar':
         tuck(0.12, 0.85, 0.3);
         y = hop(k, 0.1, 0.9, 1.0);
@@ -425,6 +461,7 @@ export function createSkater(d: SkaterDef): Skater {
       }
     }
     crouch = Math.min(1, crouch);
+    inst.visible = jamOn;
 
     air.position.y = y; air.rotation.y = spin;
     flip.rotation.set(flipX, 0, flipZ);

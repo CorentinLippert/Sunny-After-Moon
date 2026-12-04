@@ -1,6 +1,6 @@
 // A bot that plays level 3 from the level data: jumps on every cue, tricks while there is air. Used for tests (?autoplay).
 import type { Level } from './level';
-import { STEP, TRICK, SIGNATURE, type Key, type Sim } from './sim';
+import { STEP, MOVES, SIGNATURE, type Key, type Sim } from './sim';
 
 export function botKeys(L: Level, s: Sim, musician: string, skill = 1): Key[] {
   const keys: Key[] = [];
@@ -15,10 +15,11 @@ export function botKeys(L: Level, s: Sim, musician: string, skill = 1): Key[] {
   if ((s.mode === 'air' || (s.mode === 'pipe' && s.airA > 0)) && !s.trick && skill > 0) {
     const left = s.airT0 + s.airA - t;
     const sig = SIGNATURE[musician];
-    if (left > sig.beats * B + 0.15 && left < sig.beats * B + 0.6) keys.push('special');
-    else if (left > TRICK.up.beats * B + 0.15 && left < TRICK.up.beats * B + 0.5) keys.push('up');
-    else if (left > TRICK.left.beats * B + 0.12 && left < TRICK.left.beats * B + 0.3) keys.push(s.notes % 2 ? 'right' : 'left');
+    if (left > sig.beats * B + 0.15 && left < sig.beats * B + 0.6) keys.push('spec');
+    else if (left > MOVES.flipU.beats * B + 0.15 && left < MOVES.flipU.beats * B + 0.5) keys.push(s.notes % 2 ? 'flipU' : 'flipD');
+    else if (left > MOVES.grabR.beats * B + 0.12 && left < MOVES.grabR.beats * B + 0.3) keys.push(s.notes % 2 ? 'grabR' : 'grabL');
+    else if (left > MOVES.flip.beats * B + 0.12 && left < MOVES.flip.beats * B + 0.3) keys.push(s.notes % 2 ? 'flip' : 'flipL');
   }
-  if (s.hype >= 1) keys.push('hype');
+  if (s.hype >= 1 && s.mode === 'ride') keys.push('spec');
   return keys;
 }

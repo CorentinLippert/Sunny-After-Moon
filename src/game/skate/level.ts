@@ -25,6 +25,7 @@ export interface Cue {
   x?: number; // obstacle / gap centre (m)
   w?: number; // obstacle / gap half width (m)
 }
+export interface Pickup { t: number; x: number; y: number }
 export interface Note { t: number; x: number; y: number }
 
 /** Pseudo random with a fixed seed: the level is the same for everybody (fair leaderboard). */
@@ -38,10 +39,14 @@ export interface Level {
   B: number;
   cues: Cue[];
   notes: Note[];
+  pickups: Pickup[];
   /** start times of the big parts */
-  T: { launch: number; cables: number; crowd: number; pipe: number; end: number };
+  T: { launch: number; cables: number; catwalk: number; crowd: number; pipe: number; end: number };
   section(t: number): string;
   trackY(x: number): number; // the scaffold track (ride sections)
+  catY(x: number): number; // the catwalk over the crowd after the cables
+  /** what you ride on at x (at time t, default x / V): track, cables, catwalk or crowd */
+  deckY(x: number, t?: number): number;
   terrainY(x: number): number; // festival ground
   cableY(x: number): number;
   crowdY(x: number, t: number): number;
@@ -76,7 +81,7 @@ export function buildLevel(map: SongMap): Level {
 
   const T = {
     launch: snap(secStart('launch')),
-    cables: 0, crowd: snap(secStart('crowdsurf')), pipe: snap(secStart('halfpipe')), end: snap(secStart('end')),
+    cables: 0, catwalk: snap(secStart('catwalk')), crowd: snap(secStart('crowdsurf')), pipe: snap(secStart('halfpipe')), end: snap(secStart('end')),
   };
   T.cables = beatAt(indexAt(T.launch) + 5);
   const R = rng(20241); // fixed seed
@@ -90,8 +95,9 @@ export function buildLevel(map: SongMap): Level {
   const n = Math.ceil((XL - X0) / DX) + 1;
   const prof = new Float32Array(n);
   const drops: number[] = [];
-  const breakT0 = secStart('break'), breakT1 = secStart('chorus', breakT0);
-  for (let k = 0; k < 4; k++) drops.push(V * beatAt(indexAt(breakT0) + 2 + k * 4 + 2));
+  // ledges to drop off in the break (if the break is long enough before the launch)
+  const breakT0 = secs.find((x) => x.kind === 'break')?.t ?? 1e9;
+  for (let k = 0; k < 4; k++) { const d = V * beatAt(indexAt(breakT0) + 2 + k * 4 + 2); if (d < V * (T.launch - 6 * B)) drops.push(d); }
   let y = 60;
   for (let k = 0; k < n; k++) {
     const x = X0 + k * DX, t = x / V;
@@ -112,17 +118,23 @@ export function buildLevel(map: SongMap): Level {
   const field = yLaunch - 10; // main festival field, after the track ends
   const terrainY = (x: number) => (x < XL ? trackY(x) - 9 - 1.5 * Math.sin(x * 0.03) : x < XL + 40 ? lerpS(trackY(XL) - 9, field, (x - XL) / 40) : field);
 
-  // ---- cables: tower top -> light towers every 8 beats -> above the crowd
-  const xc0 = V * T.cables, xc1 = V * T.crowd;
+  // ---- cables (the sax solo): FOH tower top -> light towers every 8 beats -> the delay tower, then a catwalk over the crowd to the stage
+  const xc0 = V * T.cables, xcw = V * T.catwalk, xc1 = V * T.crowd;
   const towerTop = field + 18, cableEnd = field + 9;
   const pylons: number[] = [xc0 - 2];
-  for (let i = indexAt(T.cables) + 8; beatAt(i) < T.crowd - 1; i += 8) pylons.push(V * beatAt(i));
-  pylons.push(xc1 + 3);
+  for (let i = indexAt(T.cables) + 8; beatAt(i) < T.catwalk - 1; i += 8) pylons.push(V * beatAt(i));
+  pylons.push(xcw + 3);
   const cableY = (x: number) => {
-    const u = Math.min(1, Math.max(0, (x - xc0) / (xc1 - xc0)));
+    const u = Math.min(1, Math.max(0, (x - xc0) / (xcw - xc0)));
     let base = towerTop + (cableEnd - towerTop) * u;
     for (let k = 0; k < pylons.length - 1; k++) if (x >= pylons[k] && x <= pylons[k + 1]) base -= 1.4 * Math.sin(Math.PI * (x - pylons[k]) / (pylons[k + 1] - pylons[k]));
     return base;
+  };
+  // the catwalk: from the delay tower down to the front of the stage, rolling on a 4-bar wave
+  const catY = (x: number) => {
+    const u = Math.min(1, Math.max(0, (x - xcw) / (xc1 - xcw)));
+    const wave = 0.9 * Math.sin((Math.PI * 2 * (x - xcw)) / (V * 16 * B)) * Math.min(1, (x - xcw) / 20) * Math.min(1, (xc1 - x) / 20);
+    return cableEnd + (field + 2.7 - cableEnd) * u + wave;
   };
   const crowdY = (x: number, t: number) => field + 1.9 + 0.22 * Math.sin(((t - T.crowd) / B) * Math.PI * 2) + 0.15 * Math.sin(x * 0.7);
 
@@ -147,7 +159,7 @@ export function buildLevel(map: SongMap): Level {
   let busyHalf = -1; // half-beat index until which no hop may start
   const addHop = (h: number, halves: number) => {
     const t = halfAt(h), air = halfAt(h + halves) - t;
-    const c: Cue = { i: Math.floor(h / 2), t, kind: 'hop', air, x: V * (t + air / 2), w: halves === 1 ? 0.15 : 0.2, h: halves === 1 ? 0.2 : 0.55 };
+    const c: Cue = { i: Math.floor(h / 2), t, kind: 'hop', air, x: V * (t + air / 2), w: halves === 1 ? 0.15 : 0.2, h: halves === 1 ? 0.4 : 0.8 };
     cues.push(c); busyHalf = h + halves; busyUntil = Math.ceil((h + halves) / 2) - 1;
     return c;
   };
@@ -159,7 +171,7 @@ export function buildLevel(map: SongMap): Level {
       notes.push({ t: t + tau, x: V * (t + tau), y: y0 + vy * tau - (G * tau * tau) / 2 + 1.0 });
     }
   };
-  const groundRide = (x: number) => (x / V < T.cables ? trackY(x) : x / V < T.crowd ? cableY(x) : crowdY(x, x / V));
+  const groundRide = (x: number, t = x / V) => (t < T.cables ? trackY(x) : t < T.catwalk ? cableY(x) : t < T.crowd ? catY(x) : crowdY(x, t));
 
   const i0 = indexAt(11), iEnd = indexAt(T.pipe) - 4;
   for (let i = i0; i < iEnd; i++) {
@@ -167,7 +179,7 @@ export function buildLevel(map: SongMap): Level {
     if (t >= T.launch - 0.01 && t < T.cables - 0.01) continue;
     const sec = section(t);
     const barBeat = (i - i0) % 4, bar = Math.floor((i - i0) / 4);
-    const stacc = (sec === 'drive' || sec === 'verse' || sec === 'break') && staccatoBar(i - barBeat) && beatAt(i + 6) < T.launch;
+    const stacc = (sec === 'drive' || sec === 'verse' || sec === 'break' || sec === 'catwalk') && staccatoBar(i - barBeat) && (beatAt(i + 6) < T.launch || (sec === 'catwalk' && beatAt(i + 4) < T.crowd));
     if (stacc) {
       if (i < busyUntil) continue;
       for (const h of stabs(i)) {
@@ -182,11 +194,12 @@ export function buildLevel(map: SongMap): Level {
     if (i <= busyUntil || 2 * i < busyHalf) continue;
     if (Math.abs(t - T.launch) < 0.01) continue;
     if (beatAt(i + 5) > T.launch && t < T.launch) continue; // keep the run-up to the big launch clear
-    if (beatAt(i + 3) > T.crowd && t < T.crowd) continue; // and the drop from the cables into the crowd
+    if (beatAt(i + 3) > T.crowd && t < T.crowd) continue; // and the drop into the crowd
+    if (t >= T.catwalk - 0.01 && t < beatAt(indexAt(T.catwalk) + 2)) continue; // and the step from the cables onto the catwalk
     if (sec === 'build') {
       if (barBeat === 0) add(i, 'crate', 1);
       else if (barBeat === 2 && TON(i) > 0.5) notes.push({ t: t + B / 2, x: V * (t + B / 2), y: groundRide(V * (t + B / 2)) + 2.6 });
-    } else if (sec === 'drive') {
+    } else if (sec === 'drive' || sec === 'catwalk') {
       if (barBeat !== 0 && barBeat !== 2) continue;
       if (bar % 2 === 0 && barBeat === 0) { const c = add(i, 'kicker', 2); arcNotes(c.t, c.air, 3); }
       else if (barBeat === 0) add(i, 'crate', 1);
@@ -223,6 +236,24 @@ export function buildLevel(map: SongMap): Level {
   const th = add(indexAt(T.pipe) - 2, 'throw', 2);
   void th;
 
+  // jam pick-ups ("super coins"): your own instrument, floating at the top of some big airs
+  const pickups: Pickup[] = [];
+  const apex = (c: Cue): Pickup => {
+    const y0 = groundRide(V * c.t, c.t), y1 = groundRide(V * (c.t + c.air), c.t + c.air);
+    const vy = (y1 - y0) / c.air + (G * c.air) / 2, tau = c.air * 0.5;
+    return { t: c.t + tau, x: V * (c.t + tau), y: y0 + vy * tau - (G * tau * tau) / 2 + 1.0 };
+  };
+  {
+    cues.sort((a, b) => a.t - b.t);
+    const jumps = cues.filter((c) => c.kind === 'kicker' || c.kind === 'mega' || c.kind === 'launch');
+    const firstIn = (sec: string, kind: string, n = 0) => jumps.filter((c) => section(c.t) === sec && c.kind === kind)[n];
+    for (const c of [firstIn('drive', 'kicker', 1), firstIn('chorus', 'mega'), jumps.filter((c) => c.kind === 'mega')[2], L, firstIn('catwalk', 'kicker', 1)]) {
+      if (!c) continue;
+      const p = apex(c); pickups.push(p);
+      for (let k = notes.length - 1; k >= 0; k--) if (Math.abs(notes[k].x - p.x) < 2.5) notes.splice(k, 1);
+    }
+  }
+
   const gaps: [number, number][] = cues.filter((c) => c.kind === 'gap').map((c) => [c.x! - c.w!, c.x! + c.w!]);
 
   const groundAt = (x: number, t: number): number | null => {
@@ -231,13 +262,14 @@ export function buildLevel(map: SongMap): Level {
       for (const [a, b] of gaps) if (x > a && x < b) return null;
       return trackY(x);
     }
-    if (t < T.crowd) return cableY(x);
+    if (t < T.catwalk) return cableY(x);
+    if (t < T.crowd) return catY(x);
     return crowdY(x, t);
   };
 
   const pipe = { x: V * T.pipe + 18, y: field + 2.2, half: 6.5, h: 4.2 };
   cues.sort((a, b) => a.t - b.t);
-  return { map, B, cues, notes, T, section, trackY, terrainY, cableY, crowdY, groundAt, gaps, drops, pylons, nearestBeat, beatAt, airFor, pipe };
+  return { map, B, cues, notes, pickups, T, section, trackY, terrainY, cableY, crowdY, catY, deckY: groundRide, groundAt, gaps, drops, pylons, nearestBeat, beatAt, airFor, pipe };
 }
 
 function lerpS(a: number, b: number, u: number) { u = Math.min(1, Math.max(0, u)); u = u * u * (3 - 2 * u); return a + (b - a) * u; }

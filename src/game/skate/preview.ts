@@ -53,7 +53,7 @@ export function startPreview(canvas: HTMLCanvasElement, ui: HTMLElement) {
   const LABEL: Record<Trick, string> = {
     ollie: 'Ollie', kickflip: 'Kickflip', shuvit: '360 Shove-it', spin: '360 Spin', grab: 'Indy grab', manual: 'Manual', grind: 'Grind',
     backflip: 'Backflip', frontflip: 'Frontflip', superman: 'Superman', helicopter: 'Helicopter', handplant: 'Handstand',
-    hattrick: 'Board on the head', airguitar: 'Air guitar', bail: 'Bail!', surf: 'Crowdsurf',
+    hattrick: 'Board on the head', airguitar: 'Air guitar', bail: 'Bail!', surf: 'Crowdsurf', jam: 'Jam (instrument)',
   };
   for (const t of TRICKS) btn(tr, LABEL[t], () => {
     const now = performance.now() / 1000;
