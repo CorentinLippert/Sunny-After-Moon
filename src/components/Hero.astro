@@ -4,6 +4,7 @@ interface Props { lang: Lang }
 const { lang } = Astro.props;
 const t = useT(lang);
 // Fixed star positions so the build is stable.
+const heads = ['sam', 'corentin', 'tijl'];
 const stars = [[8,12],[18,30],[27,8],[40,22],[55,10],[63,28],[72,6],[85,18],[92,34],[12,48],[48,40],[78,44]];
 ---
 <section class="sky relative overflow-hidden border-b-3 border-ink">
@@ -25,9 +26,19 @@ const stars = [[8,12],[18,30],[27,8],[40,22],[55,10],[63,28],[72,6],[85,18],[92,
         <a class="btn bg-gold" href={localePath(lang, '/music/')}>▶ {t('hero.listen')}</a>
         <a class="btn bg-card !text-ink" href={localePath(lang, '/booking/')}>{t('hero.book')}</a>
       </div>
-      <p class="mt-6 inline-flex max-w-xl items-start gap-2 rounded-2xl border-2 border-dashed border-ink/60 bg-card/60 px-3 py-2 text-sm font-medium">
-        <span aria-hidden="true">🎮</span><span>{t('hero.game')}</span>
-      </p>
+      <a href={localePath(lang, '/game/')} class="game-cta sticker wobble mt-7 flex max-w-xl items-center gap-3 !bg-teal px-4 py-3 text-[#2b1d3a] sm:gap-4">
+        <span class="flex shrink-0 -space-x-3 sm:-space-x-4" aria-hidden="true">
+          {heads.map((h, i) => (
+            <img src={`/game/toon/${h}.webp`} alt="" width="200" height="194" loading="lazy" class="h-10 w-10 rounded-full border-2 border-[#3a140c] bg-yellow object-contain sm:h-14 sm:w-14" style={`z-index:${3 - i}`} />
+          ))}
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block font-display text-xl leading-tight sm:text-2xl">🎮 {t('hero.game')}</span>
+          <span class="block text-sm font-semibold">{t('hero.gameSub')}</span>
+        </span>
+        <span class="btn !hidden shrink-0 bg-gold !text-[#2b1d3a] !border-[#3a140c] !shadow-[3px_3px_0_#3a140c] sm:!inline-flex">{t('hero.gamePlay')} ▶</span>
+        <span class="shrink-0 font-display text-3xl sm:hidden" aria-hidden="true">▶</span>
+      </a>
     </div>
 
     <div class="absolute top-6 right-4 aspect-square w-24 sm:w-32 md:relative md:top-auto md:right-auto md:mx-auto md:w-96">
