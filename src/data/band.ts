@@ -40,6 +40,8 @@ export interface Album {
   year: number;
   url: string;
   tracks?: string[];
+  /** Square cover art in /public/covers, without size suffix and extension */
+  cover?: string;
   colors: [string, string];
 }
 
@@ -48,6 +50,7 @@ export const albums: Album[] = [
     title: 'For the People',
     year: 2024,
     url: 'https://sunnyaftermoon.bandcamp.com/',
+    cover: 'for-the-people',
     colors: ['#ce460a', '#96261b'],
   },
   {
