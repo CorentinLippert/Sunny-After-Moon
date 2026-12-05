@@ -49,14 +49,19 @@ export const albums: Album[] = [
   {
     title: 'For the People',
     year: 2024,
-    url: 'https://sunnyaftermoon.bandcamp.com/',
+    url: 'https://sunnyaftermoon.bandcamp.com/album/for-the-people',
     cover: 'for-the-people',
+    tracks: ['For the People ft. W!M', 'Onversaagd', 'Nature is calling', 'Let Loose', '2 Beren', 'Sois Bien ! (Quand t\'es bien!)'],
     colors: ['#ce460a', '#96261b'],
   },
   {
     title: 'Where do we go from here?',
     year: 2019,
-    url: 'https://sunnyaftermoon.bandcamp.com/',
+    url: 'https://sunnyaftermoon.bandcamp.com/album/where-do-we-go-from-here',
+    tracks: [
+      'Where do we go from here?', 'Adulthood', 'Jah Patience', 'The Truth', 'Community',
+      'Of wel Of nie Of wa !', 'Discorientation', 'Adulthood (root) [Bonus Track]',
+    ],
     colors: ['#6cbc92', '#0f2a26'],
   },
   {
