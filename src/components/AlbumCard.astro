@@ -17,7 +17,6 @@ const [a, b] = album.colors;
         alt={`${album.title} (${album.year}) – album cover`}
         class="h-full w-full object-cover"
       />
-      <span class="absolute right-3 bottom-3 rounded-full border-2 border-ink bg-gold px-2 py-0.5 text-sm font-bold text-[#3a140c]">{album.year}</span>
     </div>
   ) : (
     <div class="relative grid aspect-square place-items-center border-b-3 border-ink p-6 text-center" style={`background:linear-gradient(135deg, ${a}, ${b})`}>
@@ -26,6 +25,12 @@ const [a, b] = album.colors;
     </div>
   )}
   <div class="flex flex-1 flex-col gap-3 p-4">
+    {album.cover && (
+      <p class="flex items-baseline justify-between gap-2 font-bold">
+        <span>{album.title}</span>
+        <span class="shrink-0 rounded-full border-2 border-ink bg-gold px-2 py-0.5 text-sm text-[#3a140c]">{album.year}</span>
+      </p>
+    )}
     {showTracks && album.tracks && (
       <details>
         <summary class="cursor-pointer font-bold">{t('music.tracks')} ({album.tracks.length})</summary>

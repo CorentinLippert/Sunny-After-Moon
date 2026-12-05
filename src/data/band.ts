@@ -58,6 +58,7 @@ export const albums: Album[] = [
     title: 'Where do we go from here?',
     year: 2019,
     url: 'https://sunnyaftermoon.bandcamp.com/album/where-do-we-go-from-here',
+    cover: 'where-do-we-go-from-here',
     tracks: [
       'Where do we go from here?', 'Adulthood', 'Jah Patience', 'The Truth', 'Community',
       'Of wel Of nie Of wa !', 'Discorientation', 'Adulthood (root) [Bonus Track]',
@@ -68,6 +69,7 @@ export const albums: Album[] = [
     title: 'The Mental Mess',
     year: 2017,
     url: 'https://sunnyaftermoon.bandcamp.com/album/the-mental-mess',
+    cover: 'the-mental-mess',
     tracks: [
       'Never Fear', 'Think4Free', 'Another Way', 'Balkan Booby', 'Mental Mess', 'Petit Agneau',
       'Levensgenieter', 'Discorientation', 'Cup Up', 'Ska #', 'Sure&Sure',
